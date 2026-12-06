@@ -9,7 +9,9 @@ PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 # Update LetsEncrypt certificates every day after 2:00 AM
 0       2       *       *       *       root    certbot certonly -n -m {{ contact_email }} --agree-tos --key-type ecdsa --elliptic-curve secp384r1 --manual --manual-auth-hook /usr/local/bin/acme-dns-auth.py --preferred-challenges dns --debug-challenges {% for domain in cert_domains %}-d '{{ domain }}' {% endfor %} || echo "ERROR: Failed to renew certs" >&2
 
+{% if is_prod | default(false) | bool %}
 # Update dynamic DNS (Hetzner)
 {% for elem in hetzner_zone_record_ids %}
 *       *       *       *       *       root    /usr/local/bin/hetzner_ddns.sh --zone '{{ elem.zone }}' --rr-id '{{ elem.rr_id }}' --iface-cmd 'ifconfig epw1b' >>/var/log/hetzner_ddns.log 2>&1
 {% endfor %}
+{% endif %}

@@ -241,6 +241,37 @@
 - name: Check live Immich mounts
   include_tasks: check_mounts.yml
 
+- name: Read the installed Immich ML ONNX Runtime version
+  command:
+    argv:
+      - /usr/sbin/chroot
+      - /image/immich-ml
+      - /opt/venv/bin/python
+      - -c
+      - 'from importlib.metadata import version; print(version("onnxruntime"))'
+  register: _immich_ort_version
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Pin Immich ML ONNX Runtime for Linuxulator
+  command:
+    argv:
+      - /usr/sbin/chroot
+      - /image/immich-ml
+      - /usr/local/bin/python
+      - -m
+      - pip
+      - --python
+      - /opt/venv/bin/python
+      - install
+      - --no-deps
+      - '--only-binary=:all:'
+      - 'onnxruntime=={{ immich_onnxruntime_version }}'
+  register: _immich_ort_pin
+  when:
+    - not ansible_check_mode
+    - _immich_ort_version.stdout | trim != immich_onnxruntime_version
+
 # Restart the jail once for config changes, too: restarting individual rc.d
 # services can leave Linux child workers alive and holding the old sockets.
 - name: Determine whether the jail needs a restart
@@ -249,7 +280,7 @@
       {{ _images_missing or _immich_jail_conf.changed or
          _immich_server_rc.changed or _immich_ml_rc.changed or
          _immich_server_env.changed or _immich_ml_env.changed or
-         (_immich_missing_mounts.stdout_lines | length > 0) }}
+         _immich_ort_pin.changed or (_immich_missing_mounts.stdout_lines | length > 0) }}
 
 - name: Restart jail with mounts
   include_role:

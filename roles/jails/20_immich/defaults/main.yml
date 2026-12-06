@@ -1,5 +1,7 @@
 userland: "15.1-minimal-jail"
 immich_version: "v3.4.2"
+# ORT 1.31.0 requires Linux /proc/self/fd when loading external weights.
+immich_onnxruntime_version: "1.30.0"
 umoci_version: "v0.6.0"
 
 # Mounts needed by each Linux rootfs, in addition to its persistent volumes.
