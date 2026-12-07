@@ -29,6 +29,7 @@ ingress_routes:
   - { host: komga.jan.systems, jail: komga }
   - { host: poudriere.jan.systems, jail: poudriere_repo, presets: [keepalive] }
   - { host: forge.jan.systems, jail: forge, presets: [keepalive] }
+  - { host: nutritrace.jan.systems, jail: nutritrace, port: 3001, presets: [large_body_size] }
   - { host: marikajajan.fi, jail: marikajajan, presets: [keepalive] }
   - { host: www.marikajajan.fi, jail: marikajajan, presets: [keepalive] }
 

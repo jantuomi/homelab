@@ -2,6 +2,43 @@
     name: jail
     tasks_from: jail_setup
 
+- name: Configure the NutriTrace environment
+  no_log: true
+  block:
+    - name: Validate SMTP port
+      assert:
+        that:
+          - smtp_port | int > 0
+          - smtp_port | int <= 65535
+
+    - name: Validate NutriTrace environment values
+      assert:
+        that:
+          - item is not none
+          - item | string | length > 0
+          - not (item | string | regex_search('["\r\n]'))
+      loop:
+        - "{{ nutritrace.jwt_secret }}"
+        - "{{ nutritrace.ai_provider }}"
+        - "{{ nutritrace.ai_chat_completions_url }}"
+        - "{{ nutritrace.ai_api_key }}"
+        - "{{ nutritrace.ai_model }}"
+        - "{{ nutritrace.ai_enabled }}"
+        - "{{ smtp_host }}"
+        - "{{ smtp_user }}"
+        - "{{ smtp_password }}"
+        - "{{ dma_mail_hostname }}"
+
+    - name: Render the NutriTrace environment file
+      template:
+        src: nutritrace.env.j2
+        dest: /usr/local/etc/nutritrace.env
+        owner: root
+        group: www
+        mode: "0640"
+      diff: false
+      notify: Restart jail services
+
 - import_role:
     name: jail
     tasks_from: jail_launch
