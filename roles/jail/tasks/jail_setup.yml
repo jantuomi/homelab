@@ -268,6 +268,24 @@
   delegate_to: "{{ jail_delegate_host }}"
 
 # In-jail provisioning
+- name: Disable automatic resolver configuration in jail
+  lineinfile:
+    path: /etc/resolvconf.conf
+    regexp: '^\s*resolvconf='
+    line: "resolvconf=NO"
+    create: true
+    owner: root
+    group: wheel
+    mode: "0644"
+
+- name: Configure DNS resolvers in jail
+  template:
+    src: "{{ playbook_dir }}/roles/host/templates/etc_resolv.conf.j2"
+    dest: /etc/resolv.conf
+    owner: root
+    group: wheel
+    mode: "0644"
+
 - name: Create pkg repos directory
   file:
     path: /usr/local/etc/pkg/repos

@@ -163,8 +163,8 @@
   when: item.dst.startswith('/image/')
 
 - name: Deploy resolv.conf into image rootfs
-  copy:
-    content: "nameserver {{ lan_ipv4_gateway }}\n"
+  template:
+    src: "{{ playbook_dir }}/roles/host/templates/etc_resolv.conf.j2"
     dest: "/image/{{ item.name }}/etc/resolv.conf"
     owner: root
     group: wheel
