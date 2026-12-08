@@ -1,0 +1,68 @@
+- name: Restrict health login to its local canary database
+  blockinfile:
+    path: /var/db/postgres/data18/pg_hba.conf
+    insertbefore: BOF
+    marker: '# {mark} ANSIBLE MANAGED HEALTH LOGIN'
+    block: |
+      host    jail_health     jail_health     127.0.0.1/32      scram-sha-256
+      host    all             jail_health     all               reject
+      local   all             jail_health                       reject
+  notify: Reload postgresql
+
+- name: Create an unprivileged canary login if missing
+  command:
+    argv: [/usr/bin/su, -l, postgres, -c, /usr/local/bin/psql -X -v ON_ERROR_STOP=1 -d postgres]
+    stdin: |
+      SELECT 'CREATE ROLE jail_health LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION'
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'jail_health')\gexec
+  register: _health_role
+  changed_when: "'CREATE ROLE' in _health_role.stdout_lines"
+
+- name: Prepare the isolated canary database
+  command:
+    argv: [/usr/bin/su, -l, postgres, -c, /usr/local/bin/psql -X -v ON_ERROR_STOP=1 -d postgres]
+    stdin: |
+      SELECT 'CREATE DATABASE jail_health' WHERE NOT EXISTS
+        (SELECT FROM pg_database WHERE datname = 'jail_health')\gexec
+      REVOKE ALL ON DATABASE jail_health FROM PUBLIC;
+      GRANT CONNECT ON DATABASE jail_health TO jail_health;
+  register: _health_db
+  changed_when: "'CREATE DATABASE' in _health_db.stdout_lines"
+
+- name: Apply canary authentication policy
+  meta: flush_handlers
+
+- name: Verify the configured canary credential
+  command:
+    argv: [/usr/local/bin/psql, -XAtw, -v, ON_ERROR_STOP=1, -h, 127.0.0.1, -U, jail_health, -d, jail_health, -c, SELECT 1]
+  environment:
+    PGPASSWORD: "{{ postgres_health_password }}"
+    PGCONNECT_TIMEOUT: '3'
+    PGOPTIONS: '-c statement_timeout=3000'
+  register: _health_login
+  no_log: true
+  changed_when: false
+  failed_when: false
+
+- name: Set the canary login password if needed
+  command:
+    argv: [/usr/bin/su, -l, postgres, -c, /usr/local/bin/psql -X -v ON_ERROR_STOP=1 -d postgres]
+    stdin: |
+      SELECT format('ALTER ROLE jail_health PASSWORD %L', convert_from(decode('{{ postgres_health_password | b64encode }}', 'base64'), 'UTF8'))\gexec
+  no_log: true
+  when: _health_login.rc != 0
+
+- name: Deploy the PostgreSQL query reporter
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_credentials:
+      - name: postgres-password
+        content: |
+          127.0.0.1:5432:jail_health:jail_health:{{ postgres_health_password | replace('\\', '\\\\') | replace(':', '\\:') }}
+    jail_health_reporter_checks:
+      - id: postgres_query
+        argv: [/usr/local/bin/psql, -XAtw, -v, ON_ERROR_STOP=1, -h, 127.0.0.1, -p, '5432', -U, jail_health, -d, jail_health, -c, SELECT 1]
+        env: { PGPASSFILE: /usr/local/etc/jail-health/postgres-password, PGCONNECT_TIMEOUT: '3', PGOPTIONS: '-c statement_timeout=3000' }
+        expect: '1'

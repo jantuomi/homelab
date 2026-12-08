@@ -39,3 +39,12 @@
 - import_role:
     name: jail
     tasks_from: jail_launch
+
+- name: Apply the Samba share configuration
+  meta: flush_handlers
+
+- name: Configure the dedicated read-only Samba canary
+  include_tasks: health.yml
+  vars:
+    _samba_health_password: "{{ samba_health_password | default(('samba-health/v1:' ~ samba.password) | hash('sha256')) }}"
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))

@@ -1,4 +1,49 @@
 scrape_configs:
+  - job_name: monitoring_health
+    scrape_interval: 15s
+    static_configs:
+      - targets: ['127.0.0.1:9811']
+        labels:
+          instance: monitoring
+  - job_name: blackbox_exporter
+    scrape_interval: 30s
+    static_configs:
+      - targets: ['127.0.0.1:9115']
+        labels:
+          instance: monitoring
+{% if health_checks.probes %}
+  - job_name: jail_blackbox
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    metrics_path: /probe
+    static_configs:
+{% for probe in health_checks.probes %}
+      - targets: [{{ probe.target | to_json }}]
+        labels:
+          instance: {{ probe.id | to_json }}
+          service: {{ probe.service | to_json }}
+          vantage: {{ probe.vantage | default('direct') | to_json }}
+          module: {{ (probe.id if (probe.http is defined or probe.dns is defined) else probe.module) | to_json }}
+{% endfor %}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [module]
+        target_label: __param_module
+      - target_label: __address__
+        replacement: '127.0.0.1:9115'
+{% endif %}
+{% if health_checks.reporters %}
+  - job_name: jail_reporter
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    static_configs:
+{% for reporter in health_checks.reporters %}
+      - targets: [{{ ((reporter.address if reporter.address is defined else jail_ips[reporter.jail]) ~ ':' ~ (reporter.port | default(9810))) | to_json }}]
+        labels:
+          instance: {{ reporter.jail | to_json }}
+{% endfor %}
+{% endif %}
   - job_name: pursotin
     scrape_interval: 15s
     static_configs:

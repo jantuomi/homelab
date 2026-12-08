@@ -23,8 +23,8 @@ while [ $attempt -lt $MAX_ATTEMPTS ]; do
     route delete $TUNNEL_IP 2>/dev/null || true
     route add $TUNNEL_IP $GATEWAY
 
-    # Check connectivity
-    if ping -c 2 -W 5 8.8.8.8 >/dev/null 2>&1; then
+    # FreeBSD ping -W is milliseconds; allow time for the initial handshake.
+    if ping -c 2 -W 5000 -t 8 8.8.8.8 >/dev/null 2>&1; then
         echo "Tunnel ${CONF} is working."
         exit 0
     fi

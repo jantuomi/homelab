@@ -1,0 +1,14 @@
+{
+  "bind": {{ jail_ips[jail_name] | to_json }},
+  "victoria_metrics": {{ ('http://' ~ jail_ips[jail_name] ~ ':8428') | to_json }},
+  "victoria_logs": {{ ('http://' ~ jail_ips[jail_name] ~ ':9428') | to_json }},
+  "homepage_url": {{ health_catalog.homepage_url | to_json }},
+  "homepage_marker": "Welcome to my personal blog and digital garden",
+  "canary_path": "/var/log/monitoring-health/canary.jsonl",
+  "endpoints": {
+{% for item in health_catalog.components %}
+    {{ item.name | to_json }}: {{ ('http://' ~ jail_ips[jail_name] ~ ':' ~ item.port ~ item.path) | to_json }},
+{% endfor %}
+    "blackbox_exporter": "http://127.0.0.1:9115/metrics"
+  }
+}

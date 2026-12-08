@@ -1,7 +1,7 @@
 # Interfaces & nets
 lan = "epl{{ jail_num }}b"
 wan = "epw{{ jail_num }}b"
-lan_net = "{{ lan_ipv4_network }}"
+lan_net = "{{ jail_lan_cidr | ipv4_network }}/{{ jail_lan_cidr | ipv4_prefixlen }}"
 gemini_host = "{{ jail_ips.homepage }}"
 
 table <blocked> persist

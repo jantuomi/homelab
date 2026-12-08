@@ -21,6 +21,14 @@ procname="/usr/local/bin/vmalert"
 command="/usr/sbin/daemon"
 command_args="-f -p ${pidfile} -o /var/log/vmalert_logs.log ${procname} ${vmalert_logs_args}"
 start_precmd="vmalert_logs_startprecmd"
+stop_postcmd="vmalert_logs_wait_for_stop"
+
+vmalert_logs_wait_for_stop()
+{
+    if [ -n "${rc_pid:-}" ]; then
+        wait_for_pids ${rc_pid}
+    fi
+}
 
 vmalert_logs_startprecmd()
 {

@@ -11,6 +11,8 @@ nullfs:
 
 pkg:
   - nginx
+  # The minimal jail does not include the curl backend's Kerberos libraries.
+  - FreeBSD-kerberos-lib
 
 pkg_custom:
   - freshrss-php84
@@ -22,6 +24,9 @@ files:
     dest: /usr/local/etc/php-fpm.d/www.conf
   - src: etc_crontab
     dest: /etc/crontab
+  - src: freshrss-refresh-health.sh.j2
+    dest: /usr/local/bin/freshrss-refresh-health
+    mode: '0755'
 
 services:
   - nginx

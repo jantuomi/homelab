@@ -206,6 +206,18 @@
   loop_control:
     label: "{{ item.item.src }}"
 
+- name: Check jail mount destinations without changing mounted volumes
+  stat:
+    path: "/usr/local/jails/containers/{{ jail_name }}{{ item.dst }}"
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  loop: "{{ _nullfs }}"
+  loop_control:
+    label: "{{ item.dst }}"
+  register: _nullfs_destinations
+  delegate_to: "{{ jail_delegate_host }}"
+
 - name: "Create mount point destinations for {{ jail_name }}"
   file:
     path: "/usr/local/jails/containers/{{ jail_name }}{{ item.dst }}"
@@ -213,10 +225,9 @@
     owner: root
     group: wheel
     mode: "0755"
-  loop: "{{ _nullfs }}"
+  loop: "{{ _nullfs_destinations.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
   loop_control:
     label: "{{ item.dst }}"
-  when: _fresh_clone
   delegate_to: "{{ jail_delegate_host }}"
 
 - name: Check for existing role-managed jail configuration
@@ -338,24 +349,25 @@
   environment:
     ASSUME_ALWAYS_YES: "yes"
   register: pkg_upgrade_result
+  when: jail_upgrade_packages | default(true) | bool
   changed_when: "pkg_upgrade_result.stdout is search('Number of packages to be (installed|upgraded|reinstalled|downgraded|removed): [1-9][0-9]*')"
 
 - name: Upgrade packages from poudriere
   command: pkg upgrade -y -r poudriere
-  when: pkg_custom is defined and pkg_custom | length > 0
+  when:
+    - pkg_custom is defined and pkg_custom | length > 0
+    - jail_upgrade_packages | default(true) | bool
   register: pkg_custom_upgrade_result
   changed_when: "pkg_custom_upgrade_result.stdout is search('Number of packages to be (installed|upgraded|reinstalled|downgraded|removed): [1-9][0-9]*')"
 
 - name: Create parent directories for files
   file:
-    path: "{{ item.dest | dirname }}"
+    path: "{{ item }}"
     state: directory
     owner: root
     group: wheel
     mode: "0755"
-  loop: "{{ files | default([]) }}"
-  loop_control:
-    label: "{{ item.dest | dirname }}"
+  loop: "{{ files | default([]) | map(attribute='dest') | map('dirname') | unique(case_sensitive=true) | list }}"
   when: files is defined
 
 - name: Deploy files

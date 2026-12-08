@@ -22,3 +22,5 @@ pkg:
 
 services:
   - syncthing
+
+syncthing_health_host: 127.0.0.1

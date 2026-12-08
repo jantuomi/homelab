@@ -1,3 +1,4 @@
+{% if monitoring.smtp_enabled | default(is_prod | default(false)) | bool %}
 global:
   smtp_smarthost: {{ (smtp_host ~ ':' ~ smtp_port) | to_json }}
   smtp_from: {{ ('pursotin@' ~ dma_mail_hostname) | to_json }}
@@ -6,20 +7,27 @@ global:
   smtp_auth_password_file: /usr/local/etc/alertmanager/smtp-password
   smtp_require_tls: true
 
+{% endif %}
 route:
-  receiver: email
+  receiver: {{ "email" if monitoring.smtp_enabled | default(is_prod | default(false)) | bool else "discard" }}
   group_by: [alertname, instance]
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
 
 receivers:
+{% if monitoring.smtp_enabled | default(is_prod | default(false)) | bool %}
   - name: email
     email_configs:
       - to: {{ dma_to_address | to_json }}
         send_resolved: true
+{% else %}
+  - name: discard
+{% endif %}
 
 inhibit_rules:
+  - source_matchers: ['alertname="JailProbeFailed"', 'instance="ingress_nginx"', 'vantage="direct"']
+    target_matchers: ['alertname="JailProbeFailed"', 'vantage="ingress"']
   - source_matchers: ['severity="critical"']
     target_matchers: ['severity="warning"']
     equal: [instance, resource, mountpoint]

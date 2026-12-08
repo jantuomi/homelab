@@ -98,3 +98,86 @@ groups:
           summary: "Critically low disk space on {{ $labels.instance }}: {{ $labels.mountpoint }}"
           description: "The writable filesystem has less than 5% available space for at least 5 minutes."
 {% endraw %}
+  - name: jail-uptime
+    interval: 30s
+    rules:
+      - alert: BlackboxExporterDown
+        expr: up{job="blackbox_exporter"} == 0 or absent(up{job="blackbox_exporter",instance="monitoring"})
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Blackbox Exporter is not scrapeable
+      - alert: MonitoringHealthScrapeDown
+        expr: up{job="monitoring_health",instance="monitoring"} == 0 or absent(up{job="monitoring_health",instance="monitoring"})
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Monitoring health aggregator is not scrapeable
+      - alert: MonitoringComponentFailed
+        expr: >-
+          (jail_health_check_success{job="monitoring_health"} == 0
+          or (time() - jail_health_check_last_completed_timestamp_seconds{job="monitoring_health"} > 120))
+          and on(instance) (up{job="monitoring_health"} == 1)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Monitoring component failed or stopped evaluating
+{% for probe in health_checks.probes %}
+{% set selector = 'job="jail_blackbox",instance=' ~ (probe.id | to_json) %}
+      - alert: JailProbeScrapeDown
+        expr: >-
+          ((up{ {{ selector }} } == 0) or absent(up{ {{ selector }} }) or absent(probe_success{ {{ selector }} }))
+          and on() (up{job="blackbox_exporter",instance="monitoring"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+          service: {{ probe.service | to_json }}
+          vantage: {{ probe.vantage | default('direct') | to_json }}
+        annotations:
+          summary: {{ ('Probe metrics missing: ' ~ probe.id) | to_json }}
+      - alert: JailProbeFailed
+        expr: >-
+          (probe_success{ {{ selector }} } == 0)
+          and on(instance) (up{ {{ selector }} } == 1)
+          and on() (up{job="blackbox_exporter",instance="monitoring"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+          service: {{ probe.service | to_json }}
+          vantage: {{ probe.vantage | default('direct') | to_json }}
+        annotations:
+          summary: {{ ('Probe failed: ' ~ probe.id) | to_json }}
+{% endfor %}
+{% for reporter in health_checks.reporters %}
+{% set selector = 'job="jail_reporter",instance=' ~ (reporter.jail | to_json) %}
+      - alert: JailReporterDown
+        expr: up{ {{ selector }} } == 0 or absent(up{ {{ selector }} })
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: {{ ('Health reporter unreachable: ' ~ reporter.jail) | to_json }}
+{% for check in reporter.checks %}
+{% set check_selector = selector ~ ',check=' ~ (check.id | to_json) %}
+{% set timestamp = 'jail_health_signal_last_success_timestamp_seconds' if check.heartbeat | default(false) else 'jail_health_check_last_completed_timestamp_seconds' %}
+      - alert: JailCheckStale
+        expr: >-
+          ((time() - {{ timestamp }}{ {{ check_selector }} } > {{ check.max_age }})
+          or absent({{ timestamp }}{ {{ check_selector }} }))
+          and on(instance) (up{ {{ selector }} } == 1)
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: {{ ('Health result stale or missing: ' ~ reporter.jail ~ '/' ~ check.id) | to_json }}
+{% if not (check.heartbeat | default(false)) %}
+      - alert: JailCheckFailed
+        expr: >-
+          (jail_health_check_success{ {{ check_selector }} } == 0)
+          and on(instance,check) (time() - {{ timestamp }}{ {{ check_selector }} } <= {{ check.max_age }})
+          and on(instance) (up{ {{ selector }} } == 1)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: {{ ('Health check failed: ' ~ reporter.jail ~ '/' ~ check.id) | to_json }}
+{% endif %}
+{% endfor %}
+{% endfor %}

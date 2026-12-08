@@ -21,3 +21,12 @@
    browseable = yes
    read only = no
    valid users = {{ samba.username }}
+{% if jail_name in (monitoring.enabled_reporter_jails | default([])) %}
+
+[uptime-canary]
+   path = /var/db/samba-health-canary
+   browseable = no
+   read only = yes
+   valid users = jail_health
+   vfs objects =
+{% endif %}

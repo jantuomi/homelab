@@ -3,5 +3,5 @@
   service:
     name: "{{ item }}"
     state: restarted
-  loop: "{{ monitoring_services }}"
+  loop: "{{ managed_services }}"
   when: not (_monitoring_jail_restarted | default(false))

@@ -43,6 +43,9 @@ pkg:
   - vmutils
   - alertmanager
   - fluent-bit
+  - blackbox_exporter
+  - python3
+  - ca_root_nss
 
 services:
   - { name: victoria-metrics, lifecycle: custom, rcvar: victoria_metrics_enable }
@@ -52,8 +55,10 @@ services:
   - { name: vmalert_logs, lifecycle: custom }
   - { name: fluent-bit, lifecycle: custom, rcvar: fluent_bit_enable }
   - { name: perses, lifecycle: custom }
+  - { name: blackbox_exporter, lifecycle: custom }
+  - { name: monitoring_health, lifecycle: custom }
 
-monitoring_services: "{{ services | normalize_services | selectattr('lifecycle', 'equalto', 'custom') | map(attribute='name') | list }}"
+managed_services: "{{ services | normalize_services | selectattr('lifecycle', 'equalto', 'custom') | map(attribute='name') | list }}"
 
 rc_conf: |
   victoria_metrics_args="-storageDataPath=/var/db/victoria-metrics -retentionPeriod=1 -httpListenAddr={{ jail_ips[jail_name] }}:8428 -promscrape.config=/usr/local/etc/victoria-metrics-promscrape.yml"
@@ -65,9 +70,425 @@ rc_conf: |
   fluent_bit_user="root"
   fluent_bit_group="wheel"
   fluent_bit_env="TZ=Europe/Helsinki"
+  blackbox_exporter_listen_address="127.0.0.1:9115"
   perses_args="--config=/usr/local/etc/perses/config.yaml --web.listen-address={{ jail_ips[jail_name] }}:8080"
+  {% if (monitoring.pfsense_forwarding_ip | default('')) %}
+  static_routes="pfsense_canary"
+  route_pfsense_canary="-host {{ (monitoring.pfsense_forwarding_ip | default('')) }} {{ lan_ipv4_gateway }}"
+  {% endif %}
+
+# Inventory overrides only these settings; the catalogs below stay shared.
+monitoring: {}
+
+probe_targets:
+  ingress_base: "{{ ('https' if ssl_enabled | bool else 'http') ~ '://' ~ jail_ips.ingress }}"
+  forge_marker: '{{ "<title>forge[.]jan[.]systems" if is_prod | default(false) | bool else "uptime-canary" }}'
+  marikajajan_marker: '<title>Marika &amp; Jan</title>'
+  diddle_path: "{{ '/poll/' ~ diddle_health_poll_id if diddle_health_poll_id is defined else '/' }}"
+  diddle_body: "{{ 'Diddle uptime canary' if diddle_health_poll_id is defined else '<title>diddle' }}"
+
+health_catalog:
+  homepage_url: https://jan.systems/
+  components:
+    - { name: victoria_metrics, port: 8428, path: /health }
+    - { name: victoria_logs, port: 9428, path: /health }
+    - { name: alertmanager, port: 9093, path: /-/ready }
+    - { name: vmalert, port: 8880, path: /health }
+    - { name: vmalert_logs, port: 8881, path: /health }
+    - { name: perses, port: 8080, path: /api/v1/health }
+
+  probes:
+    - id: ingress_nginx
+      service: ingress
+      target: "http://{{ jail_ips.ingress }}:9812/healthz"
+      http:
+        body: '^ingress-ok\s*$'
+
+    - id: ingress_jantuomi_redirect
+      service: ingress
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: jantuomi.fi
+        status: 307
+        location: '^https://jan\.systems/$'
+
+    - id: ingress_sydanviita_redirect
+      service: ingress
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: sydanviita.fi
+        status: 307
+        location: '^https://jan\.systems/$'
+
+    - id: poudriere_catalogue
+      service: poudriere_repo
+      target: "http://{{ jail_ips.poudriere_repo }}/packages/packagesite.pkg"
+      http:
+        status: 206
+        range: 'bytes=0-15'
+        body: '(?s)^.{16}$'
+
+    - id: poudriere_ingress
+      service: poudriere_repo
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/packages/packagesite.pkg"
+      http:
+        host: poudriere.jan.systems
+        status: 206
+        range: 'bytes=0-15'
+        body: '(?s).+'
+
+    - id: homepage_nginx
+      service: homepage
+      target: "http://{{ jail_ips.homepage }}/"
+      http:
+        body: 'Welcome to my personal blog and digital garden'
+
+    - id: homepage_ingress
+      service: homepage
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: jan.systems
+        body: 'Welcome to my personal blog and digital garden'
+
+    - id: forge_cgit_index
+      service: forge
+      target: "http://{{ jail_ips.forge }}/"
+      http:
+        host: forge.jan.systems
+        user_agent: curl
+        body: '{{ probe_targets.forge_marker }}'
+
+    - id: forge_ingress
+      service: forge
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: forge.jan.systems
+        user_agent: curl
+        body: '{{ probe_targets.forge_marker }}'
+
+    - id: forge_iocaine_fallback
+      service: forge
+      target: "http://{{ jail_ips.forge }}:42069/"
+      http:
+        method: HEAD
+        user_agent: curl
+        status: 421
+
+    - id: forge_iocaine_crawler
+      service: forge
+      target: "http://{{ jail_ips.forge }}:42069/"
+      http:
+        method: HEAD
+        user_agent: ClaudeBot
+
+    - id: gallery_page
+      service: leolalla_fi
+      target: "http://{{ jail_ips.leolalla_fi }}/"
+      http:
+        body: '<title>Leo Lalla</title>'
+
+    - id: gallery_ingress
+      service: leolalla_fi
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: leolalla.fi
+        body: '<title>Leo Lalla</title>'
+
+    - id: gallery_thumbnail
+      service: leolalla_fi
+      target: "http://{{ jail_ips.leolalla_fi }}/thumbnails/{{ gallery_health_thumbnail | default('') }}"
+      http:
+        content_type: '^image/jpeg(?:;|$)'
+        body: '(?s).+'
+
+    - id: gallery_thumbnail_ingress
+      service: leolalla_fi
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/thumbnails/{{ gallery_health_thumbnail | default('') }}"
+      http:
+        host: leolalla.fi
+        content_type: '^image/jpeg(?:;|$)'
+        body: '(?s).+'
+
+    - id: komga_readiness
+      service: komga
+      target: "http://{{ jail_ips.komga }}/actuator/health"
+      http:
+        body: '"status"\s*:\s*"UP"'
+
+    - id: komga_ingress
+      service: komga
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/actuator/health"
+      http:
+        host: komga.jan.systems
+        body: '"status"\s*:\s*"UP"'
+
+    - id: marikajajan_site
+      service: marikajajan
+      target: "http://{{ jail_ips.marikajajan }}/"
+      http:
+        host: marikajajan.fi
+        body: "{{ probe_targets.marikajajan_marker }}"
+
+    - id: marikajajan_ingress
+      service: marikajajan
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: marikajajan.fi
+        body: "{{ probe_targets.marikajajan_marker }}"
+
+    - id: marikajajan_www_ingress
+      service: marikajajan
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: www.marikajajan.fi
+        status: 301
+        location: '^http://marikajajan\.fi/$'
+
+    - id: paste_web
+      service: paste
+      target: "http://{{ jail_ips.paste }}/"
+      http:
+        body: '<textarea name="val" placeholder="bin something"'
+
+    - id: paste_ingress
+      service: paste
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: paste.jan.systems
+        body: '<textarea name="val" placeholder="bin something"'
+
+    - id: expense_tracker_web
+      service: spliit
+      target: "http://{{ jail_ips.spliit }}/"
+      http:
+        status: 302
+        location: '^/new$'
+
+    - id: expense_tracker_ingress
+      service: spliit
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: spliit.jan.systems
+        status: 302
+        location: '^/new$'
+
+    - id: freshrss_php
+      service: freshrss
+      target: "http://{{ jail_ips.freshrss }}/i/"
+      http:
+        body: 'a=login'
+
+    - id: freshrss_ingress
+      service: freshrss
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/i/"
+      http:
+        host: freshrss.jan.systems
+        body: 'a=login'
+
+    - id: aggro_feed_http
+      service: aggro
+      target: "http://{{ jail_ips.aggro }}/aaniwalli"
+      http:
+        body: '<title>Ääniwalli</title>'
+
+    - id: aggro_feed_ingress
+      service: aggro
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/aaniwalli"
+      http:
+        host: aggro.jan.systems
+        body: '<title>Ääniwalli</title>'
+
+    - id: diddle_poll_read
+      service: diddle
+      target: "http://{{ jail_ips.diddle }}{{ probe_targets.diddle_path }}"
+      http:
+        body: '{{ probe_targets.diddle_body }}'
+
+    - id: diddle_ingress
+      service: diddle
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}{{ probe_targets.diddle_path }}"
+      http:
+        host: diddle.jan.systems
+        body: '{{ probe_targets.diddle_body }}'
+
+    - id: immich_ingress
+      service: immich
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/api/server/ping"
+      http:
+        host: immich.jan.systems
+        body: '"res"\s*:\s*"pong"'
+
+    - id: immich_server
+      service: immich
+      module: immich_server
+      target: "http://{{ jail_ips.immich }}/api/server/ping"
+
+    - id: immich_ml
+      service: immich
+      module: immich_ml
+      target: "http://{{ jail_ips.immich }}:3003/ping"
+
+    - id: plex_identity
+      service: plex
+      target: "http://{{ jail_ips.plex }}:32400/identity"
+      http:
+        body: &plex_identity_body '<MediaContainer(?:[[:space:]][^>]*)?[[:space:]]machineIdentifier="[[:xdigit:]]+"'
+
+    - id: plex_identity_ingress
+      service: plex
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/identity"
+      http:
+        host: plex.jan.systems
+        body: *plex_identity_body
+
+    - id: nutritrace_health
+      service: nutritrace
+      target: "http://{{ jail_ips.nutritrace }}:3001/api/health"
+      http:
+        body: &nutritrace_health_body '^\s*\{\s*"ok"\s*:\s*true\s*\}\s*$'
+
+    - id: nutritrace_ingress
+      service: nutritrace
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/api/health"
+      http:
+        host: nutritrace.jan.systems
+        body: *nutritrace_health_body
+
+    - id: thelounge_web
+      service: irc_thelounge
+      target: "http://{{ jail_ips.irc_thelounge }}/"
+      http:
+        body: &thelounge_body '<title>The Lounge</title>'
+
+    - id: thelounge_ingress
+      service: irc_thelounge
+      vantage: ingress
+      target: "{{ probe_targets.ingress_base }}/"
+      http:
+        host: irc.jan.systems
+        body: *thelounge_body
+
+    - id: prowlarr_ping
+      service: dl
+      target: "http://{{ jail_ips.dl }}:9696/ping"
+      http:
+        body: &arr_ping_body '^\s*\{\s*"status"\s*:\s*"OK"\s*\}\s*$'
+
+    - id: sonarr_ping
+      service: dl
+      target: "http://{{ jail_ips.dl }}:8989/ping"
+      http:
+        body: *arr_ping_body
+
+    - id: radarr_ping
+      service: dl
+      target: "http://{{ jail_ips.dl }}:7878/ping"
+      http:
+        body: *arr_ping_body
+
+    - id: lidarr_ping
+      service: dl
+      target: "http://{{ jail_ips.dl }}:8686/ping"
+      http:
+        body: *arr_ping_body
+
+    - id: pfsense_webgui
+      service: pfsense
+      target: "https://{{ lan_ipv4_gateway }}/"
+      # The private management UI currently uses the Netgate self-signed certificate.
+      http:
+        tls_skip_verify: true
+        body: '(?s)<title>Netgate pfSense Plus - Login</title>.*name="usernamefld".*name="passwordfld"'
+
+    - id: pfsense_dns_internal
+      service: pfsense
+      target: "{{ lan_ipv4_gateway }}:53"
+      dns:
+        name: plex.internal.
+        answer: '^plex\.internal\.[[:space:]]+[0-9]+[[:space:]]+IN[[:space:]]+A[[:space:]]+{{ jail_ips.plex | regex_escape }}$'
+
+    - id: pfsense_dns_recursive
+      service: pfsense
+      target: "{{ lan_ipv4_gateway }}:53"
+      dns:
+        name: example.com.
+        answer: '^example\.com\.[[:space:]]+[0-9]+[[:space:]]+IN[[:space:]]+A[[:space:]]+[0-9.]+$'
+
+
+  reporters:
+    - jail: samba
+      checks:
+        - { id: samba_canary_read, max_age: 120 }
+    - jail: freshrss
+      checks:
+        - { id: freshrss_refresh, max_age: 120 }
+    - jail: aggro
+      checks:
+        - { id: aggro_feed_generation, max_age: 120 }
+    - jail: postgres
+      checks:
+        - { id: postgres_query, max_age: 120 }
+    - jail: redis
+      checks:
+        - { id: valkey_ping, max_age: 120 }
+    - jail: syncthing
+      checks:
+        - { id: syncthing_health, max_age: 120 }
+    - jail: taulubot
+      checks: [{id: taulubot_process, max_age: 120}]
+    - jail: hommabot
+      checks: [{id: hommabot_process, max_age: 120}]
+    - jail: dl
+      checks:
+        - {id: transmission_rpc, max_age: 120}
+        - {id: nzbget_rpc, max_age: 120}
+        - {id: download_tunnel_egress, max_age: 120}
+
+health_checks:
+  probes: >-
+    {{ health_catalog.probes
+       | rejectattr('id', 'in', monitoring.disabled_probe_ids | default([])) | list }}
+  reporters: >-
+    {{ (health_catalog.reporters
+        | selectattr('jail', 'in', monitoring.enabled_reporter_jails | default([])) | list)
+       + external_health_reporters }}
+
+external_health_checks: >-
+  {{ ([{'id': 'homepage_agate', 'service': 'homepage', 'max_age': 120}]
+      if monitoring.homepage_gemini_pin | default('') else [])
+     + ([{'id': 'pfsense_wan_forwarding', 'service': 'pfsense', 'max_age': 120}]
+        if monitoring.pfsense_forwarding_ip | default('') else []) }}
+
+external_health_reporters: >-
+  {{ [{'jail': 'external_services', 'address': '127.0.0.1', 'port': 9813,
+       'checks': external_health_checks}] if external_health_checks else [] }}
 
 files:
+  - src: monitoring-health.json.j2
+    dest: /usr/local/etc/monitoring-health.json
+  - src: usr_local_etc_rc.d_monitoring_health.j2
+    dest: /usr/local/etc/rc.d/monitoring_health
+    mode: "0755"
+  - src: blackbox_exporter.yml.j2
+    dest: /usr/local/etc/blackbox_exporter.yml
   - src: victoria-metrics-promscrape.yml.j2
     dest: /usr/local/etc/victoria-metrics-promscrape.yml
   - src: vmalert_rules.yml.j2

@@ -15,7 +15,7 @@
   lineinfile:
     path: /var/db/postgres/data18/pg_hba.conf
     line: "host    all             all             {{ jail_lan_cidr }}          scram-sha-256"
-    regexp: "^host.*all.*all.*scram-sha-256"
+    regexp: '^host\s+all\s+all\s+\S+\s+scram-sha-256\s*$'
   notify: Reload postgresql
 
 - name: Listen on all interfaces
@@ -81,3 +81,7 @@
     - not ansible_check_mode
     - item.item.init is defined
     - item.changed or (item.item.required_extensions | default([]) | difference(_pg_extensions.results[_pg_db_index].stdout_lines | default([])) | length > 0)
+
+- name: Configure the PostgreSQL health check
+  include_tasks: health.yml
+  when: jail_name in (monitoring.enabled_reporter_jails | default([])) and not ansible_check_mode

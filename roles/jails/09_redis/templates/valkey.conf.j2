@@ -1170,6 +1170,9 @@ acllog-max-len 128
 #
 # requirepass foobared
 requirepass {{ valkey_password }}
+{% if jail_name in (monitoring.enabled_reporter_jails | default([])) %}
+user jail_health on #{{ redis_health_password | hash('sha256') }} -@all +ping
+{% endif %}
 
 # The default Pub/Sub channels permission for new users is controlled by the
 # acl-pubsub-default configuration directive, which accepts one of these values:

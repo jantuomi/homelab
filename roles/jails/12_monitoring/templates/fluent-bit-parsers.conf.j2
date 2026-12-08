@@ -1,4 +1,8 @@
 [PARSER]
+    Name        monitoring_canary
+    Format      json
+
+[PARSER]
     Name        nginx_access
     Format      regex
     Regex       ^(?<log>(?<vhost>[^ ]+) (?<remote_addr>[^ ]+) - (?<remote_user>[^ ]+) \[(?<time>[^\]]+)\] "(?<request>[^"]*)" (?<status>[0-9]{3}) (?<body_bytes_sent>[0-9]+) "(?<http_referer>[^"]*)" "(?<http_user_agent>[^"]*)")$

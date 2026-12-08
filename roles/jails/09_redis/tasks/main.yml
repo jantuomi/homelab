@@ -9,8 +9,26 @@
     owner: root
     group: valkey
     mode: "0640"
+  diff: false
   notify: Restart valkey
 
 - import_role:
     name: jail
     tasks_from: jail_launch
+
+- name: Apply the Valkey ACL before launching the reporter
+  meta: flush_handlers
+
+- name: Deploy the Valkey PING reporter
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_credentials:
+      - { name: valkey-password, content: "{{ redis_health_password }}" }
+    jail_health_reporter_checks:
+      - id: valkey_ping
+        argv: [/usr/local/bin/valkey-cli, --user, jail_health, -h, 127.0.0.1, -p, '6379', ping]
+        env_files: { REDISCLI_AUTH: /usr/local/etc/jail-health/valkey-password }
+        expect: PONG
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))

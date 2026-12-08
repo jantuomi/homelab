@@ -15,3 +15,21 @@
 - import_role:
     name: jail
     tasks_from: jail_launch
+
+- name: Install the bot process check
+  copy:
+    src: "{{ playbook_dir }}/roles/jail/files/check_process_argument.py"
+    dest: /usr/local/bin/check_process_argument.py
+    mode: '0644'
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
+- name: Expose hommabot process liveness
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_checks:
+      - id: hommabot_process
+        argv: [/usr/local/bin/python3, /usr/local/bin/check_process_argument.py, /usr/local/bin/node, /usr/local/libexec/hommabot/src/bot.ts]
+        expect: OK
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))

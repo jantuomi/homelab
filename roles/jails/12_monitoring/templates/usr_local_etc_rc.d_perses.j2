@@ -15,18 +15,24 @@ load_rc_config "${name}"
 : ${perses_group:="perses"}
 : ${perses_args:="--config=/usr/local/etc/perses/config.yaml"}
 
-pidfile="/var/run/perses.pid"
+pidfile="/var/run/perses/supervisor.pid"
 required_files="/usr/local/etc/perses/config.yaml"
-procname="/usr/local/bin/perses"
 command="/usr/sbin/daemon"
-command_args="-f -p ${pidfile} -o /var/log/perses.log ${procname} ${perses_args}"
+command_args="-f -P ${pidfile} -o /var/log/perses.log /usr/local/bin/perses ${perses_args}"
 start_precmd="perses_startprecmd"
+stop_postcmd="perses_wait_for_stop"
+
+perses_wait_for_stop()
+{
+    if [ -n "${rc_pid:-}" ]; then
+        wait_for_pids ${rc_pid}
+    fi
+}
 
 perses_startprecmd()
 {
-    if [ ! -e "${pidfile}" ]; then
-        install -o "${perses_user}" -g "${perses_group}" -m 0600 /dev/null "${pidfile}"
-    fi
+    # rc.subr runs daemon as perses_user; /var/run itself is root-owned.
+    install -d -o "${perses_user}" -g "${perses_group}" -m 0750 /var/run/perses
     if [ ! -e /var/log/perses.log ]; then
         install -o "${perses_user}" -g "${perses_group}" -m 0640 /dev/null /var/log/perses.log
     fi

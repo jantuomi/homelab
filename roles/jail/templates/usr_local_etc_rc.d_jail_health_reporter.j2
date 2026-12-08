@@ -1,0 +1,14 @@
+#!/bin/sh
+# PROVIDE: jail_health_reporter
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+name=jail_health_reporter
+rcvar=jail_health_reporter_enable
+load_rc_config "$name"
+: ${jail_health_reporter_enable:=NO}
+pidfile=/var/run/jail_health_reporter.pid
+command=/usr/sbin/daemon
+command_args="-r -P ${pidfile} -u jail_health -t ${name} -S /usr/local/bin/python3 /usr/local/libexec/jail_health_reporter.py /usr/local/etc/jail-health/checks.json"
+run_rc_command "$1"

@@ -251,21 +251,22 @@ class Connection(SSHConnection):
             return self._jail_root
 
         name = self.jail_name
-        rc, stdout, stderr = super().exec_command(
-            _shelljoin(*(([self.privesc] if self.privesc else []) + ["jls", "-j", name, "path"]))
+        command = _shelljoin(*(([self.privesc] if self.privesc else []) + ["jls", "-j", name, "path"]))
+        # A successful but empty lookup can be transient. Retry the lookup,
+        # not the file operation, and never guess a jail root.
+        for _ in range(3):
+            rc, stdout, stderr = super().exec_command(command)
+            if rc != 0:
+                msg = _decode(stderr).strip() or "jail not found or inaccessible"
+                raise AnsibleConnectionFailure(f"Cannot access jail {name!r}: {msg}")
+            lines = _decode(stdout).strip().splitlines()
+            if lines:
+                self._jail_root = validate_jail_root(lines[0])
+                display.vvv(f"jailexec: jail {name!r} root is {self._jail_root}", host=name)
+                return self._jail_root
+        raise AnsibleConnectionFailure(
+            f"Jail {name!r} returned no filesystem root after 3 lookups (is it running?)"
         )
-        if rc != 0:
-            msg = _decode(stderr).strip() or "jail not found or inaccessible"
-            raise AnsibleConnectionFailure(f"Cannot access jail {name!r}: {msg}")
-        lines = _decode(stdout).strip().splitlines()
-        root = lines[0].strip() if lines else ""
-        if not root:
-            raise AnsibleConnectionFailure(
-                f"Jail {name!r} returned no filesystem root (is it running?)"
-            )
-        self._jail_root = root
-        display.vvv(f"jailexec: jail {name!r} root is {root}", host=name)
-        return root
 
     def _jail_path(self, path):
         """Map a path inside the jail to its absolute path on the host."""

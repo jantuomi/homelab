@@ -15,3 +15,6 @@ pkg:
 
 services:
   - valkey
+
+# Derive a separate, domain-scoped PING-only credential from the managed secret.
+redis_health_password: "{{ ('valkey-health/v1:' ~ valkey_password) | hash('sha256') }}"

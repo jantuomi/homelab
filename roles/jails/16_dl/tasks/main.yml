@@ -151,6 +151,33 @@
     group: wheel
     mode: "0644"
 
+# Start telemetry before the app launch: it must still report if WireGuard fails.
+- name: Install read-only download stack checks
+  copy:
+    src: "{{ jail_role_dir }}/files/download_health.py"
+    dest: /usr/local/bin/download_health.py
+    mode: '0644'
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
+- name: Report local RPC and VPN health independently
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_credentials:
+      - {name: nzbget-password, content: "{{ dl.nzbget_control_password }}"}
+    jail_health_reporter_checks:
+      - id: transmission_rpc
+        argv: [/usr/local/bin/python3, /usr/local/bin/download_health.py, transmission]
+        expect: OK
+      - id: nzbget_rpc
+        argv: [/usr/local/bin/python3, /usr/local/bin/download_health.py, nzbget]
+        expect: OK
+      - id: download_tunnel_egress
+        argv: [/usr/local/bin/python3, /usr/local/bin/download_health.py, mullvad]
+        expect: OK
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
 - import_role:
     name: jail
     tasks_from: jail_launch

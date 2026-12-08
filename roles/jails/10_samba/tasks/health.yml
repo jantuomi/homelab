@@ -1,0 +1,50 @@
+- name: Create the Samba health group
+  group:
+    name: jail_health
+    system: true
+
+- name: Create the dedicated Samba health login
+  user:
+    name: jail_health
+    group: jail_health
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Set up the non-sensitive Samba fixture directory
+  file:
+    path: /var/db/samba-health-canary
+    state: directory
+    owner: root
+    group: jail_health
+    mode: '0750'
+
+- name: Seed the restricted Samba canary file
+  copy:
+    content: "Samba uptime canary\n"
+    dest: /var/db/samba-health-canary/marker.txt
+    owner: root
+    group: jail_health
+    mode: '0640'
+
+- name: Configure the Samba-only password
+  command:
+    argv: [/usr/local/bin/smbpasswd, -a, -s, jail_health]
+    stdin: "{{ _samba_health_password }}\n{{ _samba_health_password }}"
+  no_log: true
+  changed_when: false
+
+- name: Report an authenticated read over SMB3
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_credentials:
+      - name: smb-auth
+        content: |
+          username = jail_health
+          password = {{ _samba_health_password }}
+    jail_health_reporter_checks:
+      - id: samba_canary_read
+        argv: [/usr/local/bin/smbclient, "//{{ jail_ips.samba }}/uptime-canary", -A, /usr/local/etc/jail-health/smb-auth, '--option=client min protocol=SMB3', -m, SMB3, -t, '4', -c, 'get marker.txt /dev/stdout']
+        expect: Samba uptime canary

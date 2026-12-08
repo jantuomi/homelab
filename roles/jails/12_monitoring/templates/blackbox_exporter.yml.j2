@@ -1,0 +1,82 @@
+modules:
+  http_ok:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200]
+  immich_server:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp: ['"res"\s*:\s*"pong"']
+  immich_ml:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp: ['^pong\s*$']
+{% for probe in health_checks.probes if probe.http is defined %}
+  {{ probe.id | to_json }}:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      method: {{ probe.http.method | default('GET') | to_json }}
+      valid_status_codes: [{{ probe.http.status | default(200) }}]
+{% if probe.http.body | default('') %}
+      fail_if_body_not_matches_regexp: [{{ probe.http.body | to_json }}]
+{% endif %}
+{% if probe.http.location | default('') or probe.http.content_type is defined %}
+      fail_if_header_not_matches:
+{% if probe.http.location | default('') %}
+        - header: Location
+          regexp: {{ probe.http.location | to_json }}
+{% endif %}
+{% if probe.http.content_type is defined %}
+        - header: Content-Type
+          regexp: {{ probe.http.content_type | to_json }}
+{% endif %}
+{% endif %}
+{% if probe.http.host is defined or probe.http.range is defined or probe.http.user_agent is defined %}
+      headers:
+{% if probe.http.user_agent is defined %}
+        User-Agent: {{ probe.http.user_agent | to_json }}
+{% endif %}
+{% if probe.http.range is defined %}
+        Range: {{ probe.http.range | to_json }}
+{% endif %}
+{% if probe.http.host is defined %}
+        Host: {{ probe.http.host | to_json }}
+{% endif %}
+{% endif %}
+{% if probe.http.host is defined or probe.http.tls_skip_verify | default(false) %}
+      tls_config:
+{% if probe.http.host is defined %}
+        server_name: {{ probe.http.host | to_json }}
+{% endif %}
+{% if probe.http.tls_skip_verify | default(false) %}
+        insecure_skip_verify: true
+{% endif %}
+{% endif %}
+{% endfor %}
+{% for probe in health_checks.probes if probe.dns is defined %}
+  {{ probe.id | to_json }}:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      query_name: {{ probe.dns.name | to_json }}
+      query_type: A
+      recursion_desired: true
+      valid_rcodes: [NOERROR]
+      validate_answer_rrs:
+        fail_if_none_matches_regexp: [{{ probe.dns.answer | to_json }}]
+{% endfor %}

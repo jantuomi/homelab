@@ -23,3 +23,28 @@
 - import_role:
     name: jail
     tasks_from: jail_launch
+
+- name: Prepare the Aggro check directory
+  file:
+    path: /usr/local/libexec
+    state: directory
+    mode: '0755'
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
+- name: Install Aggro's RSS generation check
+  copy:
+    src: "{{ jail_role_dir }}/files/aggro_health.py"
+    dest: /usr/local/libexec/aggro_health.py
+    mode: '0644'
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
+- name: Report when the canary feed becomes stale
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_checks:
+      - id: aggro_feed_generation
+        argv: [/usr/local/bin/python3, /usr/local/libexec/aggro_health.py, '28800']
+        expect: OK
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))

@@ -1,0 +1,221 @@
+{% set checks = {} %}
+{% macro add(service, id, value, source) -%}
+  {%- if service not in checks -%}{%- set _ = checks.update({service: []}) -%}{%- endif -%}
+  {%- set query = 'label_set((max(' ~ value ~ ') default vector(1)), "check", ' ~ (id | to_json) ~ ')' -%}
+  {%- set _ = checks[service].append({'id': id, 'source': source, 'query': query}) -%}
+{%- endmacro %}
+{% macro stat_panel(title, description, query) -%}
+  {"kind": "Panel", "spec": {
+    "display": {"name": {{ title | to_json }}, "description": {{ description | to_json }}},
+    "plugin": {"kind": "StatChart", "spec": {
+      "calculation": "last", "legendMode": "off", "mappings": [
+        {"kind": "Value", "spec": {"value": "0", "result": {"value": "Failed", "color": "#d32f2f"}}},
+        {"kind": "Value", "spec": {"value": "1", "result": {"value": "Unknown", "color": "#ed9b16"}}},
+        {"kind": "Value", "spec": {"value": "2", "result": {"value": "OK", "color": "#2e9d55"}}}
+      ]
+    }},
+    "queries": [{"kind": "TimeSeriesQuery", "spec": {"plugin": {"kind": "PrometheusTimeSeriesQuery", "spec": {
+      "datasource": {"kind": "PrometheusDatasource", "name": "victoria-metrics"},
+      "query": {{ query | to_json }}
+    }}}}]
+  }}
+{%- endmacro %}
+{% set check_names = {
+  'transmission_rpc': 'Transmission RPC',
+  'nzbget_rpc': 'NZBGet RPC',
+  'download_tunnel_egress': 'Mullvad VPN egress',
+  'aggro_feed_generation': 'RSS feed freshness',
+  'freshrss_refresh': 'Scheduled feed refresh',
+  'syncthing_health': 'Syncthing API health',
+  'metric_pipeline': 'Metrics pipeline',
+  'log_pipeline': 'Log pipeline'
+} %}
+{% for probe in health_checks.probes %}
+{% set selector = '{job="jail_blackbox",instance=' ~ (probe.id | to_json) ~ '}' %}
+{% set source = 'HTTPS/HTTP ingress probe' if probe.vantage | default('direct') == 'ingress' else ('Direct DNS probe' if probe.dns is defined else 'Direct network probe') %}
+{{ add(probe.service, 'probe/' ~ probe.id, '(2 * probe_success' ~ selector ~ ') and on(instance) (up' ~ selector ~ ' == 1)', source) }}
+{% endfor %}
+{% for reporter in health_checks.reporters %}
+{% set target = '{job="jail_reporter",instance=' ~ (reporter.jail | to_json) ~ '}' %}
+{% for check in reporter.checks %}
+{% set selector = target[:-1] ~ ',check=' ~ (check.id | to_json) ~ '}' %}
+{% set heartbeat = check.heartbeat | default(false) %}
+{% set timestamp = 'jail_health_signal_last_success_timestamp_seconds' if heartbeat else 'jail_health_check_last_completed_timestamp_seconds' %}
+{% set fresh = '(time() - ' ~ timestamp ~ selector ~ ' <= ' ~ check.max_age ~ ') and on(instance) (up' ~ target ~ ' == 1)' %}
+{{ add(check.service | default(reporter.jail), 'reporter/' ~ check.id, ('(2 + 0 * (' ~ fresh ~ '))') if heartbeat else ('(2 * jail_health_check_success' ~ selector ~ ') and on(instance,check) (' ~ fresh ~ ')'), 'Jail-local reporter (' ~ reporter.jail ~ ')') }}
+{% endfor %}
+{% endfor %}
+{% set target = '{job="monitoring_health",instance="monitoring"}' %}
+{% set component_names = (health_catalog.components | map(attribute='name') | list) + ['blackbox_exporter', 'metric_pipeline', 'log_pipeline'] %}
+{% for name in component_names + (['homepage'] if health_catalog.homepage_url else []) %}
+{% set selector = target[:-1] ~ ',check=' ~ (name | to_json) ~ '}' %}
+{{ add('monitoring', name, '(2 * jail_health_check_success' ~ selector ~ ') and on(instance,check) (time() - jail_health_check_last_completed_timestamp_seconds' ~ selector ~ ' <= 120) and on(instance) (up' ~ target ~ ' == 1)', 'Monitoring self-check') }}
+{% endfor %}
+{
+  "kind": "Dashboard",
+  "metadata": {"name": "service-status", "project": "default"},
+  "spec": {
+    "display": {"name": "Service status"},
+    "duration": "1h",
+    "refreshInterval": "30s",
+    "layouts": [
+      {"kind": "Grid", "spec": {"display": {"title": "Overview · one tile per service"}, "items": [
+{% for service in checks | sort %}
+        {"x": {{ (loop.index0 % 8) * 3 }}, "y": {{ (loop.index0 // 8) * 2 }}, "width": 3, "height": 2,
+         "content": {"$ref": {{ ('#/spec/panels/' ~ service) | to_json }}}}{{ ',' if not loop.last else '' }}
+{% endfor %}
+      ]}},
+{% for service in checks | sort %}
+      {"kind": "Grid", "spec": {
+        "display": {"title": {{ (service ~ ' · ' ~ (checks[service] | length) ~ ' checks') | to_json }}, "collapse": {"open": false}},
+        "items": [
+{% for check in checks[service] %}
+          {"x": {{ (loop.index0 % 4) * 6 }}, "y": {{ (loop.index0 // 4) * 2 }}, "width": 6, "height": 2,
+           "content": {"$ref": {{ ('#/spec/panels/check-' ~ service ~ '-' ~ loop.index0) | to_json }}}}{{ ',' if not loop.last else '' }}
+{% endfor %}
+        ]
+      }},
+{% endfor %}
+      {"kind": "Grid", "spec": {"display": {"title": "Diagnostics · history across services", "collapse": {"open": false}}, "items": [
+        {"x": 0, "y": 0, "width": 12, "height": 5, "content": {"$ref":"#/spec/panels/scrape"}},
+        {"x": 12, "y": 0, "width": 12, "height": 5, "content": {"$ref":"#/spec/panels/result"}},
+        {"x": 0, "y": 5, "width": 12, "height": 5, "content": {"$ref":"#/spec/panels/age"}},
+        {"x": 12, "y": 5, "width": 12, "height": 5, "content": {"$ref":"#/spec/panels/latency"}}
+      ]}}
+    ],
+    "panels": {
+{% for service in checks | sort %}
+      {{ service | to_json }}: {{ stat_panel(service, 'Failed: an evaluated check failed. Unknown: a check is stale or unavailable. Expand this service below for individual checks.', 'min(' ~ (checks[service] | map(attribute='query') | join(' or ')) ~ ')') }},
+{% for check in checks[service] %}
+{% set name = check.id.split('/') | last %}
+      {{ ('check-' ~ service ~ '-' ~ loop.index0) | to_json }}: {{ stat_panel(check_names.get(name, name | replace('_', ' ')), check.source ~ ' · ' ~ name, check.query) }},
+{% endfor %}
+{% endfor %}
+{% raw %}
+      "scrape": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Scrape availability",
+            "description": "0 means unreachable; no data means no scrape series."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {}
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "up{job=~\"blackbox_exporter|monitoring_health|jail_blackbox|jail_reporter\"}",
+                    "seriesNameFormat": "{{job}} {{instance}}",
+                    "datasource": {
+                      "kind": "PrometheusDatasource",
+                      "name": "victoria-metrics"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "result": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Probe result",
+            "description": "0 means an evaluated check failed. Compare with Scrape availability and Result age."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {}
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "probe_success{job=\"jail_blackbox\"} or jail_health_check_success",
+                    "seriesNameFormat": "{{instance}} {{check}}",
+                    "datasource": {
+                      "kind": "PrometheusDatasource",
+                      "name": "victoria-metrics"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "age": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Result or heartbeat age (s)",
+            "description": "Increasing age means the check or job stopped making progress; its last result can still be OK."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {}
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "time() - (jail_health_check_last_completed_timestamp_seconds > 0 or jail_health_signal_last_success_timestamp_seconds > 0)",
+                    "seriesNameFormat": "{{instance}} {{check}}",
+                    "datasource": {
+                      "kind": "PrometheusDatasource",
+                      "name": "victoria-metrics"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "latency": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Blackbox probe duration (s)"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {}
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "probe_duration_seconds{job=\"jail_blackbox\"}",
+                    "seriesNameFormat": "{{instance}}",
+                    "datasource": {
+                      "kind": "PrometheusDatasource",
+                      "name": "victoria-metrics"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+{% endraw %}
+    }
+  }
+}

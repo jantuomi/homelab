@@ -21,3 +21,30 @@
 - import_role:
     name: jail
     tasks_from: jail_launch
+
+- name: Prepare the FreshRSS refresh marker directory
+  file:
+    path: /var/db/freshrss/health
+    state: directory
+    owner: www
+    group: www
+    mode: '0755'
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
+- name: Install the timestamp reader
+  copy:
+    src: "{{ playbook_dir }}/roles/jail/files/check_timestamp_file.py"
+    dest: /usr/local/bin/check_timestamp_file.py
+    mode: '0644'
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+
+- name: Report the FreshRSS refresh job status
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_checks:
+      - id: freshrss_refresh
+        argv: [/usr/local/bin/python3, /usr/local/bin/check_timestamp_file.py, /var/db/freshrss/health/last-success, '2700']
+        expect: OK
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))

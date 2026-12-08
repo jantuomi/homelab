@@ -10,7 +10,9 @@ NUM="$3"
 IP="$4"
 
 BRIDGE="brlan0"
-DEFAULT_ROUTE="default {{ jail_ips.ingress }}"
+# The test VM puts both ingress interfaces on the same LAN. Use the
+# test gateway directly rather than hairpinning package traffic via ingress.
+DEFAULT_ROUTE="default {{ jail_ips.ingress if is_prod else lan_ipv4_gateway }}"
 WG_ROUTE="{{ router_wg_network }} {{ lan_ipv4_gateway }}"
 
 # --- Cleanup functions ---

@@ -1,2 +1,16 @@
 - import_role:
     name: jail
+    tasks_from: jail_setup
+
+- name: Let the Agate service open its log
+  file:
+    path: /var/log/agate
+    state: directory
+    owner: www
+    group: www
+    mode: '0755'
+  notify: Restart jail services
+
+- import_role:
+    name: jail
+    tasks_from: jail_launch

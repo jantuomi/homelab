@@ -17,3 +17,32 @@
 - import_role:
     name: jail
     tasks_from: jail_launch
+
+- name: Deploy the Syncthing jail-local health check
+  when: jail_name in (monitoring.enabled_reporter_jails | default([]))
+  block:
+    - name: Create the Syncthing health helper directory
+      file:
+        path: /usr/local/libexec
+        state: directory
+        owner: root
+        group: wheel
+        mode: '0755'
+
+    - name: Install the local Syncthing GUI check
+      copy:
+        src: syncthing_health.py
+        dest: /usr/local/libexec/syncthing_health.py
+        owner: root
+        group: wheel
+        mode: '0644'
+
+    - name: Enable the Syncthing reporter
+      include_role:
+        name: jail
+        tasks_from: health_reporter
+      vars:
+        jail_health_reporter_checks:
+          - id: syncthing_health
+            argv: [/usr/local/bin/python3, /usr/local/libexec/syncthing_health.py, "{{ syncthing_health_host }}"]
+            expect: OK

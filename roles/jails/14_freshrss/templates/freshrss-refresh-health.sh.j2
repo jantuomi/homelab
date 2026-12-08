@@ -1,0 +1,18 @@
+#!/bin/sh
+# A zero PHP exit is not sufficient: the lock-skip path can also exit zero.
+set -eu
+state=/var/db/freshrss/health
+out=$(mktemp "$state/refresh-log.XXXXXXXX")
+stamp=
+trap 'rm -f "$out" ${stamp:+"$stamp"}' EXIT
+trap 'exit 1' HUP INT TERM
+status=0
+/usr/local/bin/php /usr/local/www/freshrss/app/actualize_script.php >"$out" 2>&1 || status=$?
+cat "$out"
+[ "$status" -eq 0 ] || exit "$status"
+grep -q '^FreshRSS actualization done for ' "$out" || exit 1
+[ "$(tail -n 1 "$out")" = 'End.' ] || exit 1
+stamp=$(mktemp "$state/refresh-time.XXXXXXXX")
+date +%s >"$stamp"
+chmod 0644 "$stamp"
+mv -f "$stamp" "$state/last-success"

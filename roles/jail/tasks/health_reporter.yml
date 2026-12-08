@@ -1,0 +1,68 @@
+# jail_setup already bootstraps /usr/local/bin/python3 for Ansible.
+- name: Create the reporter group
+  group:
+    name: jail_health
+    system: true
+
+- name: Create the reporter user
+  user:
+    name: jail_health
+    group: jail_health
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Prepare the reporter configuration and executable directories
+  file:
+    path: "{{ item.path }}"
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+    state: directory
+  loop:
+    - { path: /usr/local/etc/jail-health, group: jail_health, mode: '0750' }
+    - { path: /usr/local/libexec, group: wheel, mode: '0755' }
+
+- name: Install reporter credentials
+  copy:
+    content: "{{ item.content }}"
+    dest: "/usr/local/etc/jail-health/{{ item.name }}"
+    owner: jail_health
+    group: jail_health
+    mode: '0600'
+  no_log: true
+  loop: "{{ jail_health_reporter_credentials | default([]) }}"
+
+- name: Install reporter check definitions
+  copy:
+    content: "{{ {'bind': jail_health_reporter_bind | default(jail_ips[jail_name]), 'port': jail_health_reporter_port | default(9810) | int, 'checks': jail_health_reporter_checks} | to_nice_json }}"
+    dest: /usr/local/etc/jail-health/checks.json
+    owner: root
+    group: jail_health
+    mode: '0640'
+  register: _jail_health_config
+
+- name: Install reporter executable
+  copy:
+    src: jail_health_reporter.py
+    dest: /usr/local/libexec/jail_health_reporter.py
+    owner: root
+    group: wheel
+    mode: '0644'
+  register: _jail_health_code
+
+- name: Install reporter service
+  template:
+    src: usr_local_etc_rc.d_jail_health_reporter.j2
+    dest: /usr/local/etc/rc.d/jail_health_reporter
+    owner: root
+    group: wheel
+    mode: '0755'
+  register: _jail_health_rc
+
+- name: Enable and start the reporter
+  service:
+    name: jail_health_reporter
+    enabled: true
+    state: "{{ 'restarted' if _jail_health_config.changed or _jail_health_code.changed or _jail_health_rc.changed else 'started' }}"
+  when: not ansible_check_mode

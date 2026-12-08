@@ -1,3 +1,9 @@
+- name: Refuse to enable SMTP in the test inventory
+  assert:
+    that: not (monitoring.smtp_enabled | default(is_prod | default(false)) | bool)
+    fail_msg: SMTP notifications are forbidden on the test VM.
+  when: not (is_prod | default(false) | bool)
+
 - name: Verify monitoring email settings
   assert:
     that:
@@ -9,12 +15,93 @@
       - dma_to_address | length > 0
     fail_msg: "Monitoring requires the existing SMTP and dma email settings."
   no_log: true
+  when: monitoring.smtp_enabled | default(is_prod | default(false)) | bool
 
 - import_role:
     name: jail
 
 - name: Install Perses release
   include_tasks: perses.yml
+
+- name: Create an unprivileged monitoring health account
+  user:
+    name: monitoring_health
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create the monitoring canary log directory
+  file:
+    path: /var/log/monitoring-health
+    state: directory
+    owner: monitoring_health
+    mode: "0750"
+
+- name: Create the monitoring executable directory
+  file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+- name: Install the pinned Gemini check
+  copy:
+    src: "{{ playbook_dir }}/roles/jail/files/gemini_health.py"
+    dest: /usr/local/libexec/gemini_health.py
+    mode: '0644'
+    owner: root
+    group: wheel
+  when: (monitoring.homepage_gemini_pin | default('')) | length > 0
+
+- name: Configure the dedicated pfSense forwarding canary
+  when: (monitoring.pfsense_forwarding_ip | default('')) | length > 0
+  block:
+    - name: Inspect the canary route in the monitoring jail
+      command:
+        argv: [/sbin/route, -n, get, "{{ (monitoring.pfsense_forwarding_ip | default('')) }}"]
+      register: _pfsense_route
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Add the dedicated host route via pfSense
+      command:
+        argv: [/sbin/route, -n, add, -host, "{{ (monitoring.pfsense_forwarding_ip | default('')) }}", "{{ lan_ipv4_gateway }}"]
+      when: _pfsense_route.stdout is not search('(?m)^\s*destination:\s+' ~ ((monitoring.pfsense_forwarding_ip | default('')) | regex_escape) ~ '\s*$')
+
+    - name: Install the forwarding check
+      copy:
+        src: pfsense_forwarding.py
+        dest: /usr/local/libexec/pfsense_forwarding.py
+        mode: '0644'
+        owner: root
+        group: wheel
+
+- name: Start the private external service reporter
+  include_role:
+    name: jail
+    tasks_from: health_reporter
+  vars:
+    jail_health_reporter_bind: 127.0.0.1
+    jail_health_reporter_port: 9813
+    jail_health_reporter_checks: >-
+      {{ ([{'id': 'homepage_agate', 'expect': 'OK', 'argv': ['/usr/local/bin/python3',
+            '/usr/local/libexec/gemini_health.py', jail_ips.homepage, 'jan.systems', (monitoring.homepage_gemini_pin | default(''))]}]
+          if (monitoring.homepage_gemini_pin | default('')) else [])
+         + ([{'id': 'pfsense_wan_forwarding', 'expect': 'OK', 'argv': ['/usr/local/bin/python3',
+             '/usr/local/libexec/pfsense_forwarding.py', (monitoring.pfsense_forwarding_ip | default('')), lan_ipv4_gateway]}]
+          if (monitoring.pfsense_forwarding_ip | default('')) else []) }}
+  when: ((monitoring.homepage_gemini_pin | default('')) | length > 0) or ((monitoring.pfsense_forwarding_ip | default('')) | length > 0)
+
+- name: Install monitoring health daemon
+  copy:
+    src: monitoring_health.py
+    dest: /usr/local/libexec/monitoring_health.py
+    owner: root
+    group: wheel
+    mode: "0644"
+  notify: Restart jail services
 
 - name: Create monitoring volume mount points
   file:
@@ -32,7 +119,14 @@
     group: alertmanager
     mode: "0750"
 
+- name: Remove SMTP password when notifications are disabled
+  file:
+    path: /usr/local/etc/alertmanager/smtp-password
+    state: absent
+  when: not (monitoring.smtp_enabled | default(is_prod | default(false)) | bool)
+
 - name: Deploy Alertmanager SMTP password
+  when: monitoring.smtp_enabled | default(is_prod | default(false)) | bool
   copy:
     content: "{{ smtp_password }}"
     dest: /usr/local/etc/alertmanager/smtp-password
@@ -43,7 +137,7 @@
   diff: false
   notify: Restart jail services
 
-- name: Deploy Alertmanager email configuration
+- name: Deploy Alertmanager notification configuration
   template:
     src: alertmanager.yml.j2
     dest: /usr/local/etc/alertmanager/alertmanager.yml
@@ -54,6 +148,11 @@
   no_log: true
   diff: false
   notify: Restart jail services
+
+- name: Validate Blackbox Exporter configuration
+  command: /usr/local/bin/blackbox_exporter --config.file=/usr/local/etc/blackbox_exporter.yml --config.check
+  changed_when: false
+  when: not ansible_check_mode
 
 - name: Validate vmalert rules
   command:
@@ -135,6 +234,35 @@
     label: "{{ item.dst }}"
   when: not ansible_check_mode
 
+- name: Create Perses project and datasource directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: perses
+    group: perses
+    mode: '0750'
+  loop:
+    - /var/db/perses/projects
+    - /var/db/perses/datasources/default
+
+- name: Ensure Perses has a default project
+  copy:
+    src: perses-default-project.json
+    dest: /var/db/perses/projects/default.json
+    owner: perses
+    group: perses
+    mode: '0600'
+    force: false
+
+- name: Ensure Perses has a default VictoriaMetrics datasource
+  template:
+    src: perses-victoria-metrics.json.j2
+    dest: /var/db/perses/datasources/default/victoria-metrics.json
+    owner: perses
+    group: perses
+    mode: '0600'
+    validate: /usr/local/bin/percli lint -f %s
+
 - name: Deploy Perses dashboards
   copy:
     src: "{{ role_path }}/dashboards/"
@@ -145,6 +273,20 @@
     directory_mode: "0750"
     force: true
 
+- name: Deploy the generated Perses service status dashboard
+  template:
+    src: service-status.json.j2
+    dest: /var/db/perses/dashboards/default/service-status.json
+    owner: perses
+    group: perses
+    mode: '0600'
+    validate: /usr/local/bin/percli lint -f %s
+
+- name: Remove the superseded Perses uptime dashboard
+  file:
+    path: /var/db/perses/dashboards/default/jail-uptime.json
+    state: absent
+
 - name: Apply monitoring configuration changes
   meta: flush_handlers
 
@@ -152,7 +294,7 @@
   service:
     name: "{{ item }}"
     state: started
-  loop: "{{ monitoring_services }}"
+  loop: "{{ managed_services }}"
 
 - name: Wait for monitoring HTTP endpoints
   uri:
@@ -163,13 +305,7 @@
   until: _monitoring_health.status | default(0) == 200
   retries: 10
   delay: 2
-  loop:
-    - { name: VictoriaMetrics, port: 8428, path: /health }
-    - { name: VictoriaLogs, port: 9428, path: /health }
-    - { name: Alertmanager, port: 9093, path: /-/ready }
-    - { name: vmalert, port: 8880, path: /health }
-    - { name: vmalert_logs, port: 8881, path: /health }
-    - { name: Perses, port: 8080, path: /api/v1/health }
+  loop: "{{ health_catalog.components }}"
   loop_control:
     label: "{{ item.name }}"
   when: not ansible_check_mode

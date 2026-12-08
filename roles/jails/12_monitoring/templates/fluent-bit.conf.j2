@@ -35,6 +35,31 @@
     Mem_Buf_Limit     20M
     storage.type      memory
 
+[INPUT]
+    Name              tail
+    Tag               monitoring.canary
+    Path              /var/log/monitoring-health/canary.jsonl
+    Parser            monitoring_canary
+    DB                /var/db/fluent-bit/monitoring-canary.db
+    Read_from_Head    On
+    Refresh_Interval  5
+    Inotify_Watcher   Off
+
+[FILTER]
+    Name  modify
+    Match monitoring.canary
+    Add   service monitoring-canary
+
+[OUTPUT]
+    Name             http
+    Match            monitoring.canary
+    Host             {{ jail_ips[jail_name] }}
+    Port             9428
+    URI              /insert/jsonline?_stream_fields=service&_msg_field=log&_time_field=date
+    Format           json_lines
+    Json_date_format iso8601
+    Retry_Limit      False
+
 [FILTER]
     Name  modify
     Match nginx.*

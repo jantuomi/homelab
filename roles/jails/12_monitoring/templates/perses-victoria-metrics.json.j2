@@ -1,0 +1,14 @@
+{
+  "kind": "Datasource",
+  "metadata": {"name": "victoria-metrics", "project": "default"},
+  "spec": {
+    "default": true,
+    "plugin": {
+      "kind": "PrometheusDatasource",
+      "spec": {
+        "proxy": {"kind": "HTTPProxy", "spec": {"url": "http://{{ jail_ips[jail_name] }}:8428"}},
+        "scrapeInterval": "30s"
+      }
+    }
+  }
+}

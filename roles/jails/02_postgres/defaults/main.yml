@@ -22,6 +22,8 @@ pkg:
 services:
   - { name: postgresql, lifecycle: custom }
 
+postgres_health_password: "{{ ('postgres-health/v1:' ~ pg_user_passwords.immich) | hash('sha256') }}"
+
 pg_users:
   - immich
 

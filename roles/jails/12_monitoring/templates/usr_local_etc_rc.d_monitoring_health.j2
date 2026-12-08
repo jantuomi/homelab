@@ -1,0 +1,14 @@
+#!/bin/sh
+# PROVIDE: monitoring_health
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+name=monitoring_health
+rcvar=monitoring_health_enable
+load_rc_config "$name"
+: ${monitoring_health_enable:=NO}
+pidfile=/var/run/monitoring_health.pid
+command=/usr/sbin/daemon
+command_args="-r -P ${pidfile} -t ${name} -u monitoring_health -S /usr/local/bin/python3 /usr/local/libexec/monitoring_health.py /usr/local/etc/monitoring-health.json"
+run_rc_command "$1"
