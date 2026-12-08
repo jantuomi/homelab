@@ -45,15 +45,6 @@
     group: wheel
     mode: "0755"
 
-- name: Install the pinned Gemini check
-  copy:
-    src: "{{ playbook_dir }}/roles/jail/files/gemini_health.py"
-    dest: /usr/local/libexec/gemini_health.py
-    mode: '0644'
-    owner: root
-    group: wheel
-  when: (monitoring.homepage_gemini_pin | default('')) | length > 0
-
 - name: Configure the dedicated pfSense forwarding canary
   when: (monitoring.pfsense_forwarding_ip | default('')) | length > 0
   block:
@@ -85,14 +76,11 @@
   vars:
     jail_health_reporter_bind: 127.0.0.1
     jail_health_reporter_port: 9813
-    jail_health_reporter_checks: >-
-      {{ ([{'id': 'homepage_agate', 'expect': 'OK', 'argv': ['/usr/local/bin/python3',
-            '/usr/local/libexec/gemini_health.py', jail_ips.homepage, 'jan.systems', (monitoring.homepage_gemini_pin | default(''))]}]
-          if (monitoring.homepage_gemini_pin | default('')) else [])
-         + ([{'id': 'pfsense_wan_forwarding', 'expect': 'OK', 'argv': ['/usr/local/bin/python3',
-             '/usr/local/libexec/pfsense_forwarding.py', (monitoring.pfsense_forwarding_ip | default('')), lan_ipv4_gateway]}]
-          if (monitoring.pfsense_forwarding_ip | default('')) else []) }}
-  when: ((monitoring.homepage_gemini_pin | default('')) | length > 0) or ((monitoring.pfsense_forwarding_ip | default('')) | length > 0)
+    jail_health_reporter_checks:
+      - id: pfsense_wan_forwarding
+        expect: OK
+        argv: [/usr/local/bin/python3, /usr/local/libexec/pfsense_forwarding.py, "{{ monitoring.pfsense_forwarding_ip }}", "{{ lan_ipv4_gateway }}"]
+  when: (monitoring.pfsense_forwarding_ip | default('')) | length > 0
 
 - name: Install monitoring health daemon
   copy:

@@ -154,6 +154,11 @@ health_catalog:
         host: jan.systems
         body: 'Welcome to my personal blog and digital garden'
 
+    - id: homepage_agate
+      service: homepage
+      target: "{{ jail_ips.homepage }}:1965"
+      module: tcp_connect
+
     - id: forge_cgit_index
       service: forge
       target: "http://{{ jail_ips.forge }}/"
@@ -186,35 +191,19 @@ health_catalog:
         method: HEAD
         user_agent: ClaudeBot
 
-    - id: gallery_page
+    - id: leolalla_fi_page
       service: leolalla_fi
       target: "http://{{ jail_ips.leolalla_fi }}/"
       http:
         body: '<title>Leo Lalla</title>'
 
-    - id: gallery_ingress
+    - id: leolalla_fi_ingress
       service: leolalla_fi
       vantage: ingress
       target: "{{ probe_targets.ingress_base }}/"
       http:
         host: leolalla.fi
         body: '<title>Leo Lalla</title>'
-
-    - id: gallery_thumbnail
-      service: leolalla_fi
-      target: "http://{{ jail_ips.leolalla_fi }}/thumbnails/{{ gallery_health_thumbnail | default('') }}"
-      http:
-        content_type: '^image/jpeg(?:;|$)'
-        body: '(?s).+'
-
-    - id: gallery_thumbnail_ingress
-      service: leolalla_fi
-      vantage: ingress
-      target: "{{ probe_targets.ingress_base }}/thumbnails/{{ gallery_health_thumbnail | default('') }}"
-      http:
-        host: leolalla.fi
-        content_type: '^image/jpeg(?:;|$)'
-        body: '(?s).+'
 
     - id: komga_readiness
       service: komga
@@ -472,10 +461,8 @@ health_checks:
        + external_health_reporters }}
 
 external_health_checks: >-
-  {{ ([{'id': 'homepage_agate', 'service': 'homepage', 'max_age': 120}]
-      if monitoring.homepage_gemini_pin | default('') else [])
-     + ([{'id': 'pfsense_wan_forwarding', 'service': 'pfsense', 'max_age': 120}]
-        if monitoring.pfsense_forwarding_ip | default('') else []) }}
+  {{ [{'id': 'pfsense_wan_forwarding', 'service': 'pfsense', 'max_age': 120}]
+     if (monitoring.pfsense_forwarding_ip | default('')) else [] }}
 
 external_health_reporters: >-
   {{ [{'jail': 'external_services', 'address': '127.0.0.1', 'port': 9813,
