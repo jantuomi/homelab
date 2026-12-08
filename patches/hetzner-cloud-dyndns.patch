@@ -1,0 +1,221 @@
+diff --git a/src/etc/inc/dyndns.class b/src/etc/inc/dyndns.class
+index 400da73..3306a3e 100644
+--- a/src/etc/inc/dyndns.class
++++ b/src/etc/inc/dyndns.class
+@@ -321,6 +321,11 @@
+ 			case 'freedns2-v6':
+ 				if (!$dnsHost) $this->_error(5);
+ 				break;
++			case 'hetzner-cloud':
++			case 'hetzner-cloud-v6':
++				if (!$dnsPass) $this->_error(4);
++				if (!$dnsHost || !$dnsDomain) $this->_error(5);
++				break;
+ 			case 'gratisdns':
+ 			case 'hover':
+ 			case 'name.com':
+@@ -370,6 +375,7 @@
+ 				case 'gandi-livedns-v6':
+ 				case 'godaddy-v6':
+ 				case 'he-net-v6':
++				case 'hetzner-cloud-v6':
+ 				case 'linode-v6':
+ 				case 'luadns-v6':
+ 				case 'mythicbeasts-v6':
+@@ -507,6 +513,8 @@
+ 					case 'he-net':
+ 					case 'he-net-tunnelbroker':
+ 					case 'he-net-v6':
++					case 'hetzner-cloud':
++					case 'hetzner-cloud-v6':
+ 					case 'hn':
+ 					case 'hover':
+ 					case 'linode':
+@@ -594,6 +602,10 @@
+ 			}
+ 
+ 			switch ($this->_dnsService) {
++				case 'hetzner-cloud':
++				case 'hetzner-cloud-v6':
++					$this->_updateHetznerCloud($ch);
++					return;
+ 				// The special custom provider
+ 				case 'custom':
+ 				case 'custom-v6':
+@@ -1952,6 +1964,61 @@
+ 			}
+ 		}
+ 
++		/**
++		 * Replace an existing Hetzner Cloud RRset and wait for confirmation.
++		 */
++		private function _updateHetznerCloud($ch) {
++			$server = 'https://api.hetzner.cloud/v1/zones';
++			$type = ($this->_addressFamilyRR == AF_INET6) ? 'AAAA' : 'A';
++			$zone = rawurlencode(strtolower(rtrim($this->_dnsDomain, '.')));
++			$name = rawurlencode(strtolower(rtrim($this->_dnsHost, '.')));
++			$token = trim($this->_dnsPass);
++			if (!preg_match('/\A[A-Za-z0-9._~+\/=-]+\z/', $token)) {
++				$this->_checkStatus(0, '', 'invalid_token', null);
++				return;
++			}
++
++			curl_setopt_array($ch, [
++				CURLOPT_URL => "{$server}/{$zone}/rrsets/{$name}/{$type}/actions/set_records",
++				CURLOPT_HTTPHEADER => ["Authorization: Bearer {$token}", 'Content-Type: application/json'],
++				CURLOPT_SSL_VERIFYPEER => true,
++				CURLOPT_SSL_VERIFYHOST => 2,
++				CURLOPT_TIMEOUT => 10,
++				CURLOPT_POSTFIELDS => json_encode(['records' => [['value' => $this->_dnsIP]]]),
++			]);
++			if ($this->_curlProxy) {
++				set_curlproxy($ch);
++			}
++
++			$action_id = null;
++			for ($attempt = 0; $attempt <= 5; $attempt++) {
++				$response = curl_exec($ch);
++				$http_code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
++				if ($response === false) {
++					$this->_checkStatus($http_code, curl_strerror(curl_errno($ch)), '', null);
++					return;
++				}
++				$action = json_decode($response, true)['action'] ?? null;
++				$id = $action['id'] ?? null;
++				if ($http_code < 200 || $http_code >= 300 || !is_int($id) || $id <= 0 ||
++				    ($action_id !== null && $action_id !== $id)) {
++					break;
++				}
++				if (($action['status'] ?? null) !== 'running' || $attempt === 5) {
++					$this->_checkStatus($http_code, '', $action['status'] ?? '', null);
++					return;
++				}
++				if ($action_id === null) {
++					$action_id = $id;
++					curl_setopt($ch, CURLOPT_HTTPGET, true);
++					curl_setopt($ch, CURLOPT_URL, "{$server}/actions/{$action_id}");
++					curl_setopt($ch, CURLOPT_TIMEOUT, 3);
++				}
++				sleep(1);
++			}
++			$this->_checkStatus($http_code, '', '', null);
++		}
++
+ 		/**
+ 		 * Private Function (added 23 Feb 17)
+ 		 *   Send Removal To Selected Service.
+@@ -2147,6 +2214,21 @@
+ 				return;
+ 			}
+ 			switch ($this->_dnsService) {
++				case 'hetzner-cloud':
++				case 'hetzner-cloud-v6':
++					$successful_update = $http_code >= 200 && $http_code < 300 && $data === 'success';
++					if ($successful_update) {
++						$status = $status_intro . $success_str . gettext("IP Address Updated Successfully!");
++					} elseif ($data === 'invalid_token') {
++						$status = $status_intro . $error_str . gettext("Invalid Hetzner Cloud API token format.");
++					} elseif ($data === 'running') {
++						$status = $status_intro . $error_str . gettext("Timed out waiting for the Hetzner Cloud DNS update to complete.");
++					} elseif ($data === 'error') {
++						$status = $status_intro . $error_str . gettext("Hetzner Cloud reported a failed DNS update.");
++					} else {
++						$status = $status_intro . $error_str . sprintf(gettext("Hetzner Cloud DNS update not confirmed (HTTP %d)."), $http_code);
++					}
++					break;
+ 				// The special custom provider
+ 				case 'custom':
+ 				case 'custom-v6':
+diff --git a/src/etc/inc/globals.inc b/src/etc/inc/globals.inc
+index 21ad774..f330918 100644
+--- a/src/etc/inc/globals.inc
++++ b/src/etc/inc/globals.inc
+@@ -230,6 +230,7 @@ $dyndns_split_domain_types = [
+ 	'cloudflare', 'cloudflare-v6',
+ 	'cloudns',
+ 	"digitalocean", "digitalocean-v6",
++	"hetzner-cloud", "hetzner-cloud-v6",
+ 	"gandi-livedns", "gandi-livedns-v6",
+ 	'godaddy', 'godaddy-v6',
+ 	'gratisdns',
+diff --git a/src/etc/inc/services.inc b/src/etc/inc/services.inc
+index 1a186df..700b3f9 100644
+--- a/src/etc/inc/services.inc
++++ b/src/etc/inc/services.inc
+@@ -27,8 +27,8 @@
+ 
+ require_once('services_dhcp.inc');
+ 
+-define('DYNDNS_PROVIDER_VALUES', 'all-inkl azure azurev6 citynetwork cloudflare cloudflare-v6 cloudns custom custom-v6 desec desec-v6 digitalocean digitalocean-v6 dnsexit dnsimple dnsimple-v6 dnsmadeeasy dnsomatic domeneshop domeneshop-v6 dreamhost dreamhost-v6 duiadns duiadns-v6 dyfi dyndns dyndns-custom dyndns-static dyns dynv6 dynv6-v6 easydns easydns-v6 eurodns freedns freedns-v6 freedns2 freedns2-v6 glesys gandi-livedns gandi-livedns-v6 godaddy godaddy-v6 googledomains gratisdns he-net he-net-v6 he-net-tunnelbroker hover linode linode-v6 loopia luadns luadns-v6 mythicbeasts mythicbeasts-v6 name.com name.com-v6 namecheap nicru nicru-v6 noip noip-v6 noip-free noip-free-v6 onecom onecom-v6 ods opendns ovh-dynhost route53 route53-v6 selfhost spdyn spdyn-v6 strato yandex yandex-v6 zoneedit porkbun porkbun-v6');
+-define('DYNDNS_PROVIDER_DESCRIPTIONS', 'All-Inkl.com,Azure DNS,Azure DNS (v6),City Network,Cloudflare,Cloudflare (v6),ClouDNS,Custom,Custom (v6),deSEC,deSEC (v6),DigitalOcean,DigitalOcean (v6),DNSexit,DNSimple,DNSimple (v6),DNS Made Easy,DNS-O-Matic,Domeneshop,Domeneshop (v6),DreamHost,Dreamhost (v6),DuiaDns.net,DuiaDns.net (v6),DY.fi,DynDNS (dynamic),DynDNS (custom),DynDNS (static),DyNS,Dynv6,Dynv6 (v6),easyDNS,easyDNS (v6),Euro Dns,freeDNS,freeDNS (v6),freeDNS API Version 2, freeDNS API Version 2 (v6),GleSYS,Gandi LiveDNS,Gandi LiveDNS (v6),GoDaddy,GoDaddy (v6),Google Domains,GratisDNS,HE.net,HE.net (v6),HE.net Tunnelbroker,Hover,Linode,Linode (v6),Loopia,LuaDNS,LuaDNS (v6),Mythic Beasts,Mythic Beasts (v6),Name.com,Name.com (v6),Namecheap,NIC.RU,NIC.RU (v6),No-IP,No-IP (v6),No-IP (free),No-IP (free-v6),One.com,One.com (v6),ODS.org,OpenDNS,OVH DynHOST,Route 53,Route 53 (v6),SelfHost,SPDYN,SPDYN (v6),Strato,Yandex,Yandex (v6),ZoneEdit,Porkbun,Porkbun (v6)');
++define('DYNDNS_PROVIDER_VALUES', 'all-inkl azure azurev6 citynetwork cloudflare cloudflare-v6 cloudns custom custom-v6 desec desec-v6 digitalocean digitalocean-v6 dnsexit dnsimple dnsimple-v6 dnsmadeeasy dnsomatic domeneshop domeneshop-v6 dreamhost dreamhost-v6 duiadns duiadns-v6 dyfi dyndns dyndns-custom dyndns-static dyns dynv6 dynv6-v6 easydns easydns-v6 eurodns freedns freedns-v6 freedns2 freedns2-v6 glesys gandi-livedns gandi-livedns-v6 godaddy godaddy-v6 googledomains gratisdns he-net he-net-v6 he-net-tunnelbroker hetzner-cloud hetzner-cloud-v6 hover linode linode-v6 loopia luadns luadns-v6 mythicbeasts mythicbeasts-v6 name.com name.com-v6 namecheap nicru nicru-v6 noip noip-v6 noip-free noip-free-v6 onecom onecom-v6 ods opendns ovh-dynhost route53 route53-v6 selfhost spdyn spdyn-v6 strato yandex yandex-v6 zoneedit porkbun porkbun-v6');
++define('DYNDNS_PROVIDER_DESCRIPTIONS', 'All-Inkl.com,Azure DNS,Azure DNS (v6),City Network,Cloudflare,Cloudflare (v6),ClouDNS,Custom,Custom (v6),deSEC,deSEC (v6),DigitalOcean,DigitalOcean (v6),DNSexit,DNSimple,DNSimple (v6),DNS Made Easy,DNS-O-Matic,Domeneshop,Domeneshop (v6),DreamHost,Dreamhost (v6),DuiaDns.net,DuiaDns.net (v6),DY.fi,DynDNS (dynamic),DynDNS (custom),DynDNS (static),DyNS,Dynv6,Dynv6 (v6),easyDNS,easyDNS (v6),Euro Dns,freeDNS,freeDNS (v6),freeDNS API Version 2, freeDNS API Version 2 (v6),GleSYS,Gandi LiveDNS,Gandi LiveDNS (v6),GoDaddy,GoDaddy (v6),Google Domains,GratisDNS,HE.net,HE.net (v6),HE.net Tunnelbroker,Hetzner Cloud,Hetzner Cloud (v6),Hover,Linode,Linode (v6),Loopia,LuaDNS,LuaDNS (v6),Mythic Beasts,Mythic Beasts (v6),Name.com,Name.com (v6),Namecheap,NIC.RU,NIC.RU (v6),No-IP,No-IP (v6),No-IP (free),No-IP (free-v6),One.com,One.com (v6),ODS.org,OpenDNS,OVH DynHOST,Route 53,Route 53 (v6),SelfHost,SPDYN,SPDYN (v6),Strato,Yandex,Yandex (v6),ZoneEdit,Porkbun,Porkbun (v6)');
+ 
+ /* implement ipv6 route advertising daemon */
+ function services_radvd_configure($blacklist = array()) {
+diff --git a/src/usr/local/www/services_dyndns_edit.php b/src/usr/local/www/services_dyndns_edit.php
+index 8e03f1f..9078fa8 100644
+--- a/src/usr/local/www/services_dyndns_edit.php
++++ b/src/usr/local/www/services_dyndns_edit.php
+@@ -98,6 +98,8 @@ if ($_POST['save'] || $_POST['force']) {
+ 		"freedns2-v6" => array("apex" => false, "wildcard" => false, "username_none" => true),
+ 		"gandi-livedns" => array("apex" => false, "wildcard" => false, "username_none" => true),
+ 		"gandi-livedns-v6" => array("apex" => false, "wildcard" => false, "username_none" => true),
++		"hetzner-cloud" => array("apex" => true, "wildcard" => false, "username_none" => true),
++		"hetzner-cloud-v6" => array("apex" => true, "wildcard" => false, "username_none" => true),
+ 		"godaddy" => array("apex" => true, "wildcard" => true, "username_none" => false),
+ 		"godaddy-v6" => array("apex" => true, "wildcard" => true, "username_none" => false),
+ 		"googledomains" => array("apex" => false, "wildcard" => true, "username_none" => false),
+@@ -146,6 +148,11 @@ if ($_POST['save'] || $_POST['force']) {
+ 		$input_errors[] = gettext("Password and confirmed password must match.");
+ 	}
+ 
++	if (in_array($pconfig['type'], ['hetzner-cloud', 'hetzner-cloud-v6'], true) &&
++	    !empty($_POST['domainname']) && !is_domain($_POST['domainname'])) {
++		$input_errors[] = gettext("The Hetzner Cloud DNS zone name is invalid.");
++	}
++
+ 	if (isset($_POST['check_ip_mode']) && !in_array($_POST['check_ip_mode'], array_keys(build_check_ip_mode_list()))) {
+ 		$input_errors[] = gettext("The specified option for Check IP Mode is invalid.");
+ 	}
+@@ -157,6 +164,10 @@ if ($_POST['save'] || $_POST['force']) {
+ 			$host_to_check = $_POST['domainname'];
+ 		} else {
+ 			switch ($pconfig['type']) {
++				case 'hetzner-cloud':
++				case 'hetzner-cloud-v6':
++					$host_to_check = rtrim($_POST['host'], '.') . '.' . $_POST['domainname'];
++					break;
+ 				case 'azure':
+ 				case 'azurev6':
+ 				case 'cloudflare':
+@@ -410,6 +421,7 @@ $group->setHelp('Enter the complete fully qualified domain name. Example: myhost
+ 				'DNSimple: Enter only the domain name.%1$s' .
+ 				'DNS Made Easy: Dynamic DNS ID (NOT hostname)%1$s' .
+ 				'GleSYS: Enter the record ID.%1$s' .
++				'Hetzner Cloud: Enter a name relative to the DNS zone (or @ for the zone apex) and the zone name separately. The A or AAAA record set must already exist. The update replaces all addresses in that record set.%1$s' .
+ 				'he.net tunnelbroker: Enter the tunnel ID.%1$s' .
+ 				'Cloudflare, ClouDNS, DigitalOcean, GoDaddy, GratisDNS, Hover, Linode, LuaDNS, Name.com, Namecheap, Porkbun: Enter the hostname and domain name separately.
+ 					The domain name is the domain or subdomain zone being handled by the provider.', '<br />');
+@@ -500,6 +512,7 @@ $section->addPassword(new Form_Input(
+ 			'Gandi LiveDNS: Enter PAT token%1$s' .
+ 			'GleSYS: Enter the API key.%1$s' .
+ 			'GoDaddy: Enter the API secret.%1$s' .
++			'Hetzner Cloud: Enter a read/write API token for the project containing the DNS zone.%1$s' .
+ 			'Linode: Enter the Personal Access Token.%1$s' .
+ 			'LuaDNS: Enter the API key.%1$s' .
+ 			'Name.com: Enter the API token.%1$s' .
+@@ -690,6 +703,13 @@ events.push(function() {
+ 				hideCheckbox('wildcard', true);
+ 				hideInput('ttl', false);
+ 				break;
++			case "hetzner-cloud":
++			case "hetzner-cloud-v6":
++				hideGroupInput('domainname', false);
++				hideInput('username', true);
++				hideInput('mx', true);
++				hideCheckbox('wildcard', true);
++				break;
+ 			case "gratisdns":
+ 			case "hover":
+ 			case "namecheap":
