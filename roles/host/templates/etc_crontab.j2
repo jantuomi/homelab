@@ -33,7 +33,7 @@ BORG_CONFIG_DIR=/usr/local/etc/borg
 # Run pylogsentinel
 */10    *       *       *       *       root    python -m pylogsentinel
 # Run pylogsentinel batch job every Monday
-5       6       *       *       1       root    pylogsentinel-batch-email.sh
+5       6       *       *       1       root    pylogsentinel-batch-email.sh >>/var/log/pylogsentinel-batch-email.log 2>&1
 
 # Update ports trees nightly
 0       2       *       *       *       root    update-ports quarterly >>/var/log/update-ports.log 2>&1
