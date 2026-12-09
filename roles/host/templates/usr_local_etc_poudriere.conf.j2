@@ -8,6 +8,6 @@ USE_PORTLINT=no
 USE_TMPFS=yes
 NOLINUX=yes
 ALLOW_MAKE_JOBS=yes
-MAKE_JOBS_NUMBER={{ ansible_processor_count | default(4) }}
+MAKE_JOBS_NUMBER={{ ansible_facts['processor_count'] | default(4) }}
 PACKAGE_FETCH_BRANCH=quarterly
 PACKAGE_FETCH_URL=pkg+https://pkg.FreeBSD.org/{{ pkg_abi }}
