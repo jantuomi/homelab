@@ -84,8 +84,6 @@ probe_targets:
   ingress_base: "{{ ('https' if ssl_enabled | bool else 'http') ~ '://' ~ jail_ips.ingress }}"
   forge_marker: '{{ "<title>forge[.]jan[.]systems" if is_prod | default(false) | bool else "uptime-canary" }}'
   marikajajan_marker: '<title>Marika &amp; Jan</title>'
-  diddle_path: "{{ '/poll/' ~ diddle_health_poll_id if diddle_health_poll_id is defined else '/' }}"
-  diddle_body: "{{ 'Diddle uptime canary' if diddle_health_poll_id is defined else '<title>diddle' }}"
 
 health_catalog:
   homepage_url: https://jan.systems/
@@ -301,19 +299,19 @@ health_catalog:
         host: aggro.jan.systems
         body: '<title>Ääniwalli</title>'
 
-    - id: diddle_poll_read
+    - id: diddle_homepage
       service: diddle
-      target: "http://{{ jail_ips.diddle }}{{ probe_targets.diddle_path }}"
+      target: "http://{{ jail_ips.diddle }}/"
       http:
-        body: '{{ probe_targets.diddle_body }}'
+        body: '<title>diddle'
 
     - id: diddle_ingress
       service: diddle
       vantage: ingress
-      target: "{{ probe_targets.ingress_base }}{{ probe_targets.diddle_path }}"
+      target: "{{ probe_targets.ingress_base }}/"
       http:
         host: diddle.jan.systems
-        body: '{{ probe_targets.diddle_body }}'
+        body: '<title>diddle'
 
     - id: immich_ingress
       service: immich
