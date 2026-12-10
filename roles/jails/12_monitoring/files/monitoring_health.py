@@ -121,8 +121,8 @@ def main():
     checks = {name: (lambda url=url: get(url) is not None) for name, url in config['endpoints'].items()}
     checks['metric_pipeline'] = lambda: metric_fresh(config['victoria_metrics'])
     checks['log_pipeline'] = lambda: log_fresh(config['victoria_logs'])
-    if config['homepage_url']:
-        checks['homepage'] = lambda: config['homepage_marker'].encode() in get(config['homepage_url'])
+    for canary in config['canaries']:
+        checks[canary['id']] = lambda canary=canary: canary['marker'].encode() in get(canary['url'])
     state = State(checks)
     logger = logging.getLogger('monitoring-canary')
     logger.setLevel(logging.INFO)

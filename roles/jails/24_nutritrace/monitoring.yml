@@ -1,0 +1,14 @@
+probes:
+  - id: nutritrace_health
+    title: "NutriTrace health API returns ok=true"
+    target: "http://{{ jail_ips.nutritrace }}:3001/api/health"
+    http:
+      body: &nutritrace_health_body '^\s*\{\s*"ok"\s*:\s*true\s*\}\s*$'
+
+  - id: nutritrace_ingress
+    title: "NutriTrace health API returns ok=true through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/api/health"
+    http:
+      host: nutritrace.jan.systems
+      body: *nutritrace_health_body

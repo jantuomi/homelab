@@ -1,0 +1,29 @@
+probes:
+  - id: prowlarr_ping
+    title: "Prowlarr ping reports OK"
+    target: "http://{{ jail_ips.dl }}:9696/ping"
+    http:
+      body: &arr_ping_body '^\s*\{\s*"status"\s*:\s*"OK"\s*\}\s*$'
+
+  - id: sonarr_ping
+    title: "Sonarr ping reports OK"
+    target: "http://{{ jail_ips.dl }}:8989/ping"
+    http:
+      body: *arr_ping_body
+
+  - id: radarr_ping
+    title: "Radarr ping reports OK"
+    target: "http://{{ jail_ips.dl }}:7878/ping"
+    http:
+      body: *arr_ping_body
+
+  - id: lidarr_ping
+    title: "Lidarr ping reports OK"
+    target: "http://{{ jail_ips.dl }}:8686/ping"
+    http:
+      body: *arr_ping_body
+
+reporter_checks:
+  - {id: transmission_rpc, max_age: 120, title: "Transmission session-get returns a version"}
+  - {id: nzbget_rpc, max_age: 120, title: "NZBGet version RPC returns a version"}
+  - {id: download_tunnel_egress, max_age: 120, title: "Mullvad confirms the VPN exit IP"}

@@ -1,0 +1,2 @@
+reporter_checks:
+  - {id: postgres_query, max_age: 120, title: "Canary login can run SELECT 1"}

@@ -1,8 +1,8 @@
 {% set checks = {} %}
-{% macro add(service, id, value, source) -%}
+{% macro add(service, id, value, source, title=none) -%}
   {%- if service not in checks -%}{%- set _ = checks.update({service: []}) -%}{%- endif -%}
   {%- set query = 'label_set((max(' ~ value ~ ') default vector(1)), "check", ' ~ (id | to_json) ~ ')' -%}
-  {%- set _ = checks[service].append({'id': id, 'source': source, 'query': query}) -%}
+  {%- set _ = checks[service].append({'id': id, 'source': source, 'query': query, 'title': title}) -%}
 {%- endmacro %}
 {% macro stat_panel(title, description, query) -%}
   {"kind": "Panel", "spec": {
@@ -20,21 +20,10 @@
     }}}}]
   }}
 {%- endmacro %}
-{% set check_names = {
-  'transmission_rpc': 'Transmission RPC',
-  'nzbget_rpc': 'NZBGet RPC',
-  'download_tunnel_egress': 'Mullvad VPN egress',
-  'aggro_feed_generation': 'RSS feed freshness',
-  'freshrss_refresh': 'Scheduled feed refresh',
-  'syncthing_health': 'Syncthing API health',
-  'homepage_agate': 'Gemini TCP listener',
-  'metric_pipeline': 'Metrics pipeline',
-  'log_pipeline': 'Log pipeline'
-} %}
 {% for probe in health_checks.probes %}
 {% set selector = '{job="jail_blackbox",instance=' ~ (probe.id | to_json) ~ '}' %}
 {% set source = 'HTTPS/HTTP ingress probe' if probe.vantage | default('direct') == 'ingress' else ('Direct DNS probe' if probe.dns is defined else 'Direct network probe') %}
-{{ add(probe.service, 'probe/' ~ probe.id, '(2 * probe_success' ~ selector ~ ') and on(instance) (up' ~ selector ~ ' == 1)', source) }}
+{{ add(probe.service, 'probe/' ~ probe.id, '(2 * probe_success' ~ selector ~ ') and on(instance) (up' ~ selector ~ ' == 1)', source, probe.title | default(none)) }}
 {% endfor %}
 {% for reporter in health_checks.reporters %}
 {% set target = '{job="jail_reporter",instance=' ~ (reporter.jail | to_json) ~ '}' %}
@@ -43,14 +32,28 @@
 {% set heartbeat = check.heartbeat | default(false) %}
 {% set timestamp = 'jail_health_signal_last_success_timestamp_seconds' if heartbeat else 'jail_health_check_last_completed_timestamp_seconds' %}
 {% set fresh = '(time() - ' ~ timestamp ~ selector ~ ' <= ' ~ check.max_age ~ ') and on(instance) (up' ~ target ~ ' == 1)' %}
-{{ add(check.service | default(reporter.jail), 'reporter/' ~ check.id, ('(2 + 0 * (' ~ fresh ~ '))') if heartbeat else ('(2 * jail_health_check_success' ~ selector ~ ') and on(instance,check) (' ~ fresh ~ ')'), 'Jail-local reporter (' ~ reporter.jail ~ ')') }}
+{{ add(check.service | default(reporter.jail), 'reporter/' ~ check.id, ('(2 + 0 * (' ~ fresh ~ '))') if heartbeat else ('(2 * jail_health_check_success' ~ selector ~ ') and on(instance,check) (' ~ fresh ~ ')'), 'Jail-local reporter (' ~ reporter.jail ~ ')', check.title | default(none)) }}
 {% endfor %}
 {% endfor %}
 {% set target = '{job="monitoring_health",instance="monitoring"}' %}
-{% set component_names = (health_catalog.components | map(attribute='name') | list) + ['blackbox_exporter', 'metric_pipeline', 'log_pipeline'] %}
-{% for name in component_names + (['homepage'] if health_catalog.homepage_url else []) %}
+{% set component_names = (monitoring_components | map(attribute='name') | list) + ['blackbox_exporter', 'metric_pipeline', 'log_pipeline'] %}
+{% set component_titles = {
+  'victoria_metrics': 'VictoriaMetrics health endpoint responds',
+  'victoria_logs': 'VictoriaLogs health endpoint responds',
+  'alertmanager': 'Alertmanager reports ready',
+  'vmalert': 'Metric rule evaluator responds',
+  'vmalert_logs': 'Log rule evaluator responds',
+  'perses': 'Perses health endpoint responds',
+  'blackbox_exporter': 'Blackbox Exporter serves metrics',
+  'metric_pipeline': 'Recent canary metrics arrive in VictoriaMetrics',
+  'log_pipeline': 'Recent canary logs arrive in VictoriaLogs'
+} %}
+{% for canary in monitoring_canaries if canary.title is defined %}
+{% set _ = component_titles.update({canary.id: canary.title}) %}
+{% endfor %}
+{% for name in component_names + (monitoring_canaries | map(attribute='id') | list) %}
 {% set selector = target[:-1] ~ ',check=' ~ (name | to_json) ~ '}' %}
-{{ add('monitoring', name, '(2 * jail_health_check_success' ~ selector ~ ') and on(instance,check) (time() - jail_health_check_last_completed_timestamp_seconds' ~ selector ~ ' <= 120) and on(instance) (up' ~ target ~ ' == 1)', 'Monitoring self-check') }}
+{{ add('monitoring', name, '(2 * jail_health_check_success' ~ selector ~ ') and on(instance,check) (time() - jail_health_check_last_completed_timestamp_seconds' ~ selector ~ ' <= 120) and on(instance) (up' ~ target ~ ' == 1)', 'Monitoring self-check', component_titles.get(name)) }}
 {% endfor %}
 {
   "kind": "Dashboard",
@@ -89,7 +92,7 @@
       {{ service | to_json }}: {{ stat_panel(service, 'Failed: an evaluated check failed. Unknown: a check is stale or unavailable. Expand this service below for individual checks.', 'min(' ~ (checks[service] | map(attribute='query') | join(' or ')) ~ ')') }},
 {% for check in checks[service] %}
 {% set name = check.id.split('/') | last %}
-      {{ ('check-' ~ service ~ '-' ~ loop.index0) | to_json }}: {{ stat_panel(check_names.get(name, name | replace('_', ' ')), check.source ~ ' · ' ~ name, check.query) }},
+      {{ ('check-' ~ service ~ '-' ~ loop.index0) | to_json }}: {{ stat_panel(check.title | default(name | replace('_', ' '), true), check.source ~ ' · ' ~ name, check.query) }},
 {% endfor %}
 {% endfor %}
 {% raw %}

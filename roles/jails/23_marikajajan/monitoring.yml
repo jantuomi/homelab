@@ -1,0 +1,24 @@
+probes:
+  - id: marikajajan_site
+    title: "Wedding site shows the expected page title"
+    target: "http://{{ jail_ips.marikajajan }}/"
+    http:
+      host: marikajajan.fi
+      body: "<title>Marika &amp; Jan</title>"
+
+  - id: marikajajan_ingress
+    title: "Wedding site shows the expected title through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: marikajajan.fi
+      body: "<title>Marika &amp; Jan</title>"
+
+  - id: marikajajan_www_ingress
+    title: "WWW redirects to marikajajan.fi"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: www.marikajajan.fi
+      status: 301
+      location: '^http://marikajajan\.fi/$'

@@ -17,6 +17,9 @@
   no_log: true
   when: monitoring.smtp_enabled | default(is_prod | default(false)) | bool
 
+- name: Assemble the monitoring catalog on the Ansible controller
+  import_tasks: discover_checks.yml
+
 - import_role:
     name: jail
 
@@ -293,7 +296,7 @@
   until: _monitoring_health.status | default(0) == 200
   retries: 10
   delay: 2
-  loop: "{{ health_catalog.components }}"
+  loop: "{{ monitoring_components }}"
   loop_control:
     label: "{{ item.name }}"
   when: not ansible_check_mode

@@ -1,0 +1,26 @@
+probes:
+  - id: homepage_nginx
+    title: "Homepage shows the expected welcome text"
+    target: "http://{{ jail_ips.homepage }}/"
+    http:
+      body: 'Welcome to my personal blog and digital garden'
+
+  - id: homepage_ingress
+    title: "Homepage shows the welcome text through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: jan.systems
+      body: 'Welcome to my personal blog and digital garden'
+
+  - id: homepage_agate
+    title: "Gemini accepts TCP connections on port 1965"
+    title: Gemini TCP listener
+    target: "{{ jail_ips.homepage }}:1965"
+    module: tcp_connect
+
+monitoring_canaries:
+  - id: homepage
+    title: "Public homepage shows the expected welcome text"
+    url: https://jan.systems/
+    marker: Welcome to my personal blog and digital garden

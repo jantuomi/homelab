@@ -1,0 +1,14 @@
+probes:
+  - id: leolalla_fi_page
+    title: "Photo gallery shows the Leo Lalla page title"
+    target: "http://{{ jail_ips.leolalla_fi }}/"
+    http:
+      body: '<title>Leo Lalla</title>'
+
+  - id: leolalla_fi_ingress
+    title: "Photo gallery shows the expected title through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: leolalla.fi
+      body: '<title>Leo Lalla</title>'

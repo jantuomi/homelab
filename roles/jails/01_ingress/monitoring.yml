@@ -1,0 +1,25 @@
+probes:
+  - id: ingress_nginx
+    title: "Private Nginx endpoint returns ingress-ok"
+    inhibits_failed_vantage: ingress
+    target: "http://{{ jail_ips.ingress }}:9812/healthz"
+    http:
+      body: '^ingress-ok\s*$'
+
+  - id: ingress_jantuomi_redirect
+    title: "jantuomi.fi redirects to jan.systems"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: jantuomi.fi
+      status: 307
+      location: '^https://jan\.systems/$'
+
+  - id: ingress_sydanviita_redirect
+    title: "sydanviita.fi redirects to jan.systems"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: sydanviita.fi
+      status: 307
+      location: '^https://jan\.systems/$'

@@ -1,0 +1,14 @@
+probes:
+  - id: plex_identity
+    title: "Plex identity returns a machine ID"
+    target: "http://{{ jail_ips.plex }}:32400/identity"
+    http:
+      body: &plex_identity_body '<MediaContainer(?:[[:space:]][^>]*)?[[:space:]]machineIdentifier="[[:xdigit:]]+"'
+
+  - id: plex_identity_ingress
+    title: "Plex identity returns a machine ID through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/identity"
+    http:
+      host: plex.jan.systems
+      body: *plex_identity_body

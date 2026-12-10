@@ -61,12 +61,6 @@ scrape_configs:
         labels:
           instance: pursotin
 
-  - job_name: iocaine
-    scrape_interval: 15s
-    scrape_timeout: 10s
-    metrics_path: /metrics
-    static_configs:
-      - targets:
-          - "{{ jail_ips.forge }}:42042"
-        labels:
-          instance: forge
+{% if monitoring_scrapes %}
+{{ monitoring_scrapes | to_nice_yaml(indent=2, sort_keys=false) | trim | indent(2, true) }}
+{% endif %}

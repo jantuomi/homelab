@@ -1,0 +1,18 @@
+probes:
+  - id: immich_ingress
+    title: "Immich API ping returns pong through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/api/server/ping"
+    http:
+      host: immich.jan.systems
+      body: '"res"\s*:\s*"pong"'
+
+  - id: immich_server
+    title: "Immich API ping returns pong"
+    module: immich_server
+    target: "http://{{ jail_ips.immich }}/api/server/ping"
+
+  - id: immich_ml
+    title: "Immich ML ping returns pong"
+    module: immich_ml
+    target: "http://{{ jail_ips.immich }}:3003/ping"

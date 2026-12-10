@@ -1,0 +1,16 @@
+probes:
+  - id: expense_tracker_web
+    title: "Homepage redirects to /new"
+    target: "http://{{ jail_ips.spliit }}/"
+    http:
+      status: 302
+      location: '^/new$'
+
+  - id: expense_tracker_ingress
+    title: "Homepage redirects to /new through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: spliit.jan.systems
+      status: 302
+      location: '^/new$'

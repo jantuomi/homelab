@@ -1,0 +1,14 @@
+probes:
+  - id: komga_readiness
+    title: "Komga readiness endpoint reports UP"
+    target: "http://{{ jail_ips.komga }}/actuator/health"
+    http:
+      body: '"status"\s*:\s*"UP"'
+
+  - id: komga_ingress
+    title: "Komga readiness reports UP through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/actuator/health"
+    http:
+      host: komga.jan.systems
+      body: '"status"\s*:\s*"UP"'

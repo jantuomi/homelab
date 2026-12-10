@@ -1,0 +1,18 @@
+probes:
+  - id: poudriere_catalogue
+    title: "Package catalog serves a byte range"
+    target: "http://{{ jail_ips.poudriere_repo }}/packages/packagesite.pkg"
+    http:
+      status: 206
+      range: 'bytes=0-15'
+      body: '(?s)^.{16}$'
+
+  - id: poudriere_ingress
+    title: "Package catalog serves a byte range through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/packages/packagesite.pkg"
+    http:
+      host: poudriere.jan.systems
+      status: 206
+      range: 'bytes=0-15'
+      body: '(?s).+'

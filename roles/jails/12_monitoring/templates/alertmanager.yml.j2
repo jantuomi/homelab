@@ -26,8 +26,10 @@ receivers:
 {% endif %}
 
 inhibit_rules:
-  - source_matchers: ['alertname="JailProbeFailed"', 'instance="ingress_nginx"', 'vantage="direct"']
-    target_matchers: ['alertname="JailProbeFailed"', 'vantage="ingress"']
+{% for probe in health_checks.probes if probe.inhibits_failed_vantage is defined %}
+  - source_matchers: {{ ['alertname="JailProbeFailed"', 'instance=' ~ (probe.id | to_json), 'vantage=' ~ (probe.vantage | default('direct') | to_json)] | to_json }}
+    target_matchers: {{ ['alertname="JailProbeFailed"', 'vantage=' ~ (probe.inhibits_failed_vantage | to_json)] | to_json }}
+{% endfor %}
   - source_matchers: ['severity="critical"']
     target_matchers: ['severity="warning"']
     equal: [instance, resource, mountpoint]

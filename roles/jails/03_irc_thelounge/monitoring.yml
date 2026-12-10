@@ -1,0 +1,14 @@
+probes:
+  - id: thelounge_web
+    title: "Homepage shows The Lounge page title"
+    target: "http://{{ jail_ips.irc_thelounge }}/"
+    http:
+      body: &thelounge_body '<title>The Lounge</title>'
+
+  - id: thelounge_ingress
+    title: "The Lounge page title is visible through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: irc.jan.systems
+      body: *thelounge_body

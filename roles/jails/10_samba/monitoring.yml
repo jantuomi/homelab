@@ -1,0 +1,2 @@
+reporter_checks:
+  - {id: samba_canary_read, max_age: 120, title: "Canary file is readable with smbclient (SMB3)"}

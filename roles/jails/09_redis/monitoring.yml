@@ -1,0 +1,2 @@
+reporter_checks:
+  - {id: valkey_ping, max_age: 120, title: "Authenticated PING returns PONG"}

@@ -1,0 +1,80 @@
+# include_vars and the file test read the controller filesystem, not the jails.
+# groups['jails'] is the full inventory group, even under --limit monitoring.
+- name: Find monitoring manifests for inventory jails
+  include_vars:
+    file: "{{ item }}"
+    name: _monitoring_manifest
+  vars:
+    _manifest_jail: "{{ item | dirname | basename | regex_replace('^[0-9]+_', '') }}"
+  loop: >-
+    {{ _jail_specs.files | selectattr('path', 'search', '/defaults/main[.]yml$')
+       | map(attribute='path') | map('dirname') | map('dirname')
+       | map('regex_replace', '$', '/monitoring.yml') | sort | list }}
+  when:
+    - _manifest_jail in groups['jails']
+    - item is file
+  register: _monitoring_manifests
+  loop_control:
+    label: "{{ _manifest_jail }}"
+
+- name: Initialize the discovered monitoring catalog
+  set_fact:
+    _discovered_probes: "{{ monitoring.external_probes | default([]) }}"
+    _discovered_reporters: []
+    monitoring_canaries: []
+    monitoring_scrapes: []
+
+- name: Collect the declared probes, reporter checks, and public canaries
+  set_fact:
+    _discovered_probes: >-
+      {{ _discovered_probes + (_manifest.probes | default([])
+         | map('combine', {'service': _manifest_jail}) | list) }}
+    _discovered_reporters: >-
+      {{ _discovered_reporters + ([{'jail': _manifest_jail, 'checks': _manifest.reporter_checks}]
+         if (_manifest.reporter_checks | default([]) | length > 0) else []) }}
+    monitoring_canaries: "{{ monitoring_canaries + (_manifest.monitoring_canaries | default([])) }}"
+    monitoring_scrapes: "{{ monitoring_scrapes + (_manifest.scrapes | default([])) }}"
+  vars:
+    _manifest: "{{ item.ansible_facts._monitoring_manifest }}"
+    _manifest_jail: "{{ item.item | dirname | basename | regex_replace('^[0-9]+_', '') }}"
+  loop: "{{ _monitoring_manifests.results | rejectattr('skipped', 'defined') | list }}"
+  loop_control:
+    label: "{{ _manifest_jail }}"
+
+- name: Validate monitoring IDs and inventory overrides
+  assert:
+    that:
+      - _probe_ids | length == _probe_ids | unique | length
+      - _canary_ids | length == _canary_ids | unique | length
+      - _canary_ids | intersect(_self_check_ids) | length == 0
+      - _scrape_jobs | length == _scrape_jobs | unique | length
+      - monitoring.disabled_probe_ids | default([]) | difference(_probe_ids) | length == 0
+      - monitoring.enabled_reporter_jails | default([]) | difference(_reporter_jails) | length == 0
+    fail_msg: Duplicate monitoring IDs or inventory overrides referencing undeclared checks/reporters.
+  vars:
+    _probe_ids: "{{ _discovered_probes | map(attribute='id') | list }}"
+    _scrape_jobs: "{{ monitoring_scrapes | map(attribute='job_name') | list }}"
+    _canary_ids: "{{ monitoring_canaries | map(attribute='id') | list }}"
+    _self_check_ids: "{{ (monitoring_components | map(attribute='name') | list) + ['blackbox_exporter', 'metric_pipeline', 'log_pipeline'] }}"
+    _reporter_jails: "{{ _discovered_reporters | map(attribute='jail') | list }}"
+
+- name: Validate reporter check IDs
+  assert:
+    that: _check_ids | length == _check_ids | unique | length
+    fail_msg: "Duplicate reporter check IDs in {{ item.jail }}."
+  vars:
+    _check_ids: "{{ item.checks | map(attribute='id') | list }}"
+  loop: "{{ _discovered_reporters }}"
+  loop_control:
+    label: "{{ item.jail }}"
+
+- name: Select the expected monitoring targets for this environment
+  set_fact:
+    health_checks:
+      probes: >-
+        {{ _discovered_probes
+           | rejectattr('id', 'in', monitoring.disabled_probe_ids | default([])) | list }}
+      reporters: >-
+        {{ (_discovered_reporters
+            | selectattr('jail', 'in', monitoring.enabled_reporter_jails | default([])) | list)
+           + external_health_reporters }}

@@ -1,0 +1,14 @@
+probes:
+  - id: paste_web
+    title: "Paste homepage shows the paste form"
+    target: "http://{{ jail_ips.paste }}/"
+    http:
+      body: '<textarea name="val" placeholder="bin something"'
+
+  - id: paste_ingress
+    title: "Paste form is visible through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: paste.jan.systems
+      body: '<textarea name="val" placeholder="bin something"'

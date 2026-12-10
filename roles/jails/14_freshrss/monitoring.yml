@@ -1,0 +1,17 @@
+probes:
+  - id: freshrss_php
+    title: "FreshRSS page shows the login link"
+    target: "http://{{ jail_ips.freshrss }}/i/"
+    http:
+      body: 'a=login'
+
+  - id: freshrss_ingress
+    title: "FreshRSS page shows the login link through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/i/"
+    http:
+      host: freshrss.jan.systems
+      body: 'a=login'
+
+reporter_checks:
+  - {id: freshrss_refresh, max_age: 120, title: "Feed refresh succeeded within the last 45 minutes"}

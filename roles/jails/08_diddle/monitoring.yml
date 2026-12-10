@@ -1,0 +1,14 @@
+probes:
+  - id: diddle_homepage
+    title: "Homepage shows the Diddle page title"
+    target: "http://{{ jail_ips.diddle }}/"
+    http:
+      body: '<title>diddle'
+
+  - id: diddle_ingress
+    title: "Diddle page title is visible through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: diddle.jan.systems
+      body: '<title>diddle'

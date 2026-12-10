@@ -1,0 +1,41 @@
+scrapes:
+  - job_name: iocaine
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["{{ jail_ips.forge }}:42042"]
+        labels: {instance: forge}
+
+probes:
+  - id: forge_cgit_index
+    title: "cgit index shows the expected marker"
+    target: "http://{{ jail_ips.forge }}/"
+    http:
+      host: forge.jan.systems
+      user_agent: curl
+      body: '{{ "<title>forge[.]jan[.]systems" if is_prod | default(false) | bool else "uptime-canary" }}'
+
+  - id: forge_ingress
+    title: "cgit index shows the expected marker through ingress"
+    vantage: ingress
+    target: "{{ probe_targets.ingress_base }}/"
+    http:
+      host: forge.jan.systems
+      user_agent: curl
+      body: '{{ "<title>forge[.]jan[.]systems" if is_prod | default(false) | bool else "uptime-canary" }}'
+
+  - id: forge_iocaine_fallback
+    title: "Iocaine returns 421 to a regular client"
+    target: "http://{{ jail_ips.forge }}:42069/"
+    http:
+      method: HEAD
+      user_agent: curl
+      status: 421
+
+  - id: forge_iocaine_crawler
+    title: "Iocaine returns 200 to a crawler"
+    target: "http://{{ jail_ips.forge }}:42069/"
+    http:
+      method: HEAD
+      user_agent: ClaudeBot

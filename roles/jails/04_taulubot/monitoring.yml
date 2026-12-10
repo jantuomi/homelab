@@ -1,0 +1,2 @@
+reporter_checks:
+  - {id: taulubot_process, max_age: 120, title: "Taulubot worker process is running"}
