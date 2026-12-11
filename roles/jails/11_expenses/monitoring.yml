@@ -1,16 +1,14 @@
 probes:
   - id: expense_tracker_web
-    title: "Homepage redirects to /new"
+    title: "Homepage shows the Expense Tracker page title"
     target: "http://{{ jail_ips.expenses }}/"
     http:
-      status: 302
-      location: '^/new$'
+      body: '<title>Expense Tracker</title>'
 
   - id: expense_tracker_ingress
-    title: "Homepage redirects to /new through ingress"
+    title: "Expense Tracker page title is visible through ingress"
     vantage: ingress
     target: "{{ probe_targets.ingress_base }}/"
     http:
       host: expenses.jan.systems
-      status: 302
-      location: '^/new$'
+      body: '<title>Expense Tracker</title>'
