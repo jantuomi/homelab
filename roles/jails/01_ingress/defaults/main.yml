@@ -19,7 +19,7 @@ ingress_routes:
   - { host: sydanviita.fi, redirect: jan.systems }
   - { host: aggro.jan.systems, jail: aggro }
   - { host: diddle.jan.systems, jail: diddle }
-  - { host: spliit.jan.systems, jail: spliit }
+  - { host: expenses.jan.systems, jail: expenses }
   - { host: freshrss.jan.systems, jail: freshrss, presets: [keepalive] }
   - { host: irc.jan.systems, jail: irc_thelounge, presets: [websocket] }
   - { host: paste.jan.systems, jail: paste, presets: [keepalive] }
